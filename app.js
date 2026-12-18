@@ -1,14 +1,17 @@
 import * as db from './db.js';
 import { openPdf, renderPage } from './lib.js';
 import * as ink from './ink.js';
-import { readPageAnnots, countAnnots, exportPdf, appendPages } from './io.js';
+import { readPageAnnots, countAnnots, exportPdf, appendPages, removePage } from './io.js';
 import * as mig from './migrate.js';
 import { isBundle, packDoc, unpackDoc } from './bundle.js';
+import { cleanShape } from './shapes.js';
+import { initPalette, recolorPalette } from './palette.js';
+import { openOverview, closeOverview } from './overview.js';
 
 const $ = id => document.getElementById(id);
 const st = {
   doc: null, ver: null, pdf: null, buf: null, notes: null, sizes: [],
-  zoom: 1, tool: 'pen', color: '#1b1b1b', wi: 1, numNext: 1, penOnly: true,
+  zoom: 1, tool: 'pen', color: '#1b1b1b', wi: 1, numNext: 1, penOnly: true, palOpen: true, clip: null,
   sel: null, undo: [], redo: [], pageEls: [],
 };
 
@@ -47,18 +50,18 @@ function busy(msg, frac) {
   $('busyBar').style.width = `${Math.round((frac || 0) * 100)}%`;
 }
 const tick = () => new Promise(r => setTimeout(r, 0));
-const show = id => { for (const s of ['home', 'viewer', 'review']) $(s).hidden = s !== id; };
+const show = id => { for (const s of ['home', 'viewer', 'review', 'overview']) $(s).hidden = s !== id; };
 const fmtDate = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const stem = name => name.replace(/\.pdf$/i, '');
 
 function loadPrefs() {
   try {
     const p = JSON.parse(localStorage.getItem('daihon-prefs') || '{}');
-    Object.assign(st, { tool: p.tool || 'pen', color: p.color || '#1b1b1b', wi: p.wi ?? 1, penOnly: p.penOnly ?? true });
+    Object.assign(st, { tool: p.tool || 'pen', color: p.color || '#1b1b1b', wi: p.wi ?? 1, penOnly: p.penOnly ?? true, palOpen: p.palOpen ?? true });
   } catch (e) { /* 使えない環境 */ }
 }
 function savePrefs() {
-  try { localStorage.setItem('daihon-prefs', JSON.stringify({ tool: st.tool, color: st.color, wi: st.wi, penOnly: st.penOnly })); } catch (e) { /* 使えない環境 */ }
+  try { localStorage.setItem('daihon-prefs', JSON.stringify({ tool: st.tool, color: st.color, wi: st.wi, penOnly: st.penOnly, palOpen: st.palOpen })); } catch (e) { /* 使えない環境 */ }
 }
 
 // ---------------- ホーム ----------------
@@ -174,7 +177,7 @@ let io = null;
 const renderQ = new Set();
 let rendering = false;
 
-async function openDoc(id, vid) {
+async function openDoc(id, vid, focus) {
   busy('台本を開いています…', 0.2);
   try {
     const doc = await db.getDoc(id);
@@ -183,13 +186,16 @@ async function openDoc(id, vid) {
     const buf = await db.getPdf(ver.vid);
     const pdf = await openPdf(buf);
     st.pdf?.destroy?.();
-    Object.assign(st, { doc, ver, buf, pdf, notes: await db.getNotes(ver.vid), undo: [], redo: [], sel: null });
+    renderQ.clear();
+    Object.assign(st, { doc, ver, buf, pdf, thumbs: new Map(), notes: await db.getNotes(ver.vid), undo: [], redo: [], sel: null });
     st.sizes = [];
     for (let i = 1; i <= pdf.numPages; i++) {
       const vp = (await pdf.getPage(i)).getViewport({ scale: 1 });
       st.sizes.push({ w: vp.width, h: vp.height });
       if (i % 20 === 0) busy(null, 0.2 + 0.7 * i / pdf.numPages);
     }
+    st.notes.order = fullOrder(st.notes.order, pdf.numPages);
+    st.notes.ins = (st.notes.ins || []).filter(i => i < pdf.numPages);
     if (vid) await db.putDoc(doc);
     busy(false);
     $('docTitle').textContent = doc.name;
@@ -198,11 +204,26 @@ async function openDoc(id, vid) {
     buildPages();
     updateToolbar();
     updateUndo();
+    if (focus != null) scrollToPage(focus);
   } catch (err) {
     busy(false);
     console.error(err);
     say('台本を開けませんでした。\n' + (err?.message || err));
   }
+}
+
+// ページの並び。番号 i は PDF の中での位置で、書き込みもこれに結び付く。画面の並び順は notes.order で持つ
+function fullOrder(order, n) {
+  const out = [...new Set((order || []).filter(i => Number.isInteger(i) && i >= 0 && i < n))];
+  for (let i = 0; i < n; i++) if (!out.includes(i)) out.push(i);
+  return out;
+}
+const posOf = i => st.notes.order.indexOf(i);
+function applyOrder() {
+  st.notes.order.forEach((i, k) => {
+    st.inner.appendChild(st.pageEls[i]);
+    st.pageEls[i].querySelector('.pno').textContent = `p.${k + 1}`;
+  });
 }
 
 function baseWidth() {
@@ -226,11 +247,10 @@ function buildPages() {
     const svg = ink.el('svg', { class: 'ink', viewBox: `0 0 ${s.w} ${s.h}` });
     const no = document.createElement('div');
     no.className = 'pno';
-    no.textContent = `p.${i + 1}`;
     p.append(c, svg, no);
-    inner.appendChild(p);
     return p;
   });
+  applyOrder();
   st.pageEls.forEach((_, i) => drawPage(i));
   layout();
   io = new IntersectionObserver(entries => {
@@ -265,11 +285,11 @@ function releasePage(i) {
 async function pump() {
   if (rendering) return;
   rendering = true;
-  try {
-    while (renderQ.size) {
+  while (renderQ.size) {
+    try {
       // 画面の真ん中に近いページから描く
-      const cur = currentPage();
-      const i = [...renderQ].sort((a, b) => Math.abs(a - cur) - Math.abs(b - cur))[0];
+      const cur = posOf(currentPage());
+      const i = [...renderQ].sort((a, b) => Math.abs(posOf(a) - cur) - Math.abs(posOf(b) - cur))[0];
       renderQ.delete(i);
       const el = st.pageEls[i];
       if (!el) continue;
@@ -281,13 +301,13 @@ async function pump() {
       const page = await pdf.getPage(i + 1);
       const tmp = document.createElement('canvas');
       await renderPage(page, tmp, want / st.sizes[i].w, !st.ver.hide);
-      if (pdf !== st.pdf) break;
+      if (pdf !== st.pdf) continue; // 描いている間に別の台本を開いた
       c.width = tmp.width; c.height = tmp.height;
       c.getContext('2d').drawImage(tmp, 0, 0);
       tmp.width = tmp.height = 0;
       c.dataset.w = want;
-    }
-  } catch (e) { console.error(e); }
+    } catch (e) { if (st.pdf) console.error(e); }
+  }
   rendering = false;
 }
 
@@ -309,14 +329,17 @@ function drawPage(i) {
   if (st.sel && st.sel.page === i) {
     const sel = items(i).filter(it => st.sel.ids.has(it.id));
     if (sel.length) {
-      const b = ink.unionBox(sel);
+      const b = ink.unionBox(sel), k = pageScale(i);
       svg.appendChild(ink.el('rect', { class: 'sel-box', x: b.x - 4, y: b.y - 4, width: b.w + 8, height: b.h + 8 }));
+      svg.appendChild(ink.el('circle', { class: 'sel-handle', cx: b.x + b.w + 4, cy: b.y + b.h + 4, r: 9 / k }));
     }
   }
   if (st.notes.warn?.[i]) {
     for (const b of st.notes.warn[i]) svg.appendChild(ink.el('rect', { class: 'warn-box', x: b.x - 5, y: b.y - 5, width: b.w + 10, height: b.h + 10 }));
   }
 }
+
+const pageScale = i => parseFloat(st.pageEls[i].style.width) / st.sizes[i].w;
 
 function currentPage() {
   const wrap = $('pages');
@@ -329,11 +352,11 @@ function currentPage() {
   });
   return best;
 }
-function updatePageInd() { $('pageInd').textContent = `${currentPage() + 1} / ${st.pageEls.length}`; }
+function updatePageInd() { if (!st.pageEls.length || !st.doc) return; $('pageInd').textContent = `${posOf(currentPage()) + 1} / ${st.pageEls.length}`; }
 $('pages').addEventListener('scroll', () => requestAnimationFrame(updatePageInd), { passive: true });
 
 function scrollToPage(i) {
-  const el = st.pageEls[Math.max(0, Math.min(st.pageEls.length - 1, i))];
+  const el = st.pageEls[i];
   if (el) $('pages').scrollTop = el.offsetTop - 24;
 }
 
@@ -348,6 +371,7 @@ function setZoom(z, ax, ay) {
   layout();
   wrap.scrollLeft = cx * k - (ax - r.left);
   wrap.scrollTop = cy * k - (ay - r.top);
+  if (st.sel) drawPage(st.sel.page); // つまみの大きさを合わせ直す
   rerenderVisible();
 }
 $('zoomIn').onclick = () => setZoom(st.zoom * 1.25);
@@ -356,7 +380,7 @@ $('zoomFit').onclick = () => { const p = currentPage(); setZoom(1); scrollToPage
 $('pageInd').onclick = async () => {
   const v = await ask(`何ページへ移動しますか？（1〜${st.pageEls.length}）`, [{ label: 'やめる', value: null }, { label: '移動', value: '__input', primary: true }], { input: '', numeric: true });
   const n = parseInt(v, 10);
-  if (n) scrollToPage(n - 1);
+  if (n) scrollToPage(st.notes.order[Math.max(1, Math.min(st.pageEls.length, n)) - 1]);
 };
 let resizeT;
 window.addEventListener('resize', () => {
@@ -371,7 +395,12 @@ function updateToolbar() {
   document.querySelectorAll('.width').forEach(b => b.classList.toggle('on', +b.dataset.w === st.wi + 1));
   $('numGroup').hidden = st.tool !== 'num';
   $('numNext').textContent = st.numNext;
-  $('selGroup').hidden = !(st.tool === 'select' && st.sel?.ids.size);
+  $('selGroup').hidden = !(st.tool === 'select' || st.sel);
+  $('selCopy').disabled = $('selDelete').disabled = !st.sel;
+  $('selPaste').disabled = !st.clip;
+  $('palette').hidden = !st.palOpen;
+  $('palBtn').classList.toggle('on', st.palOpen);
+  recolorPalette();
   $('penOnly').checked = st.penOnly;
   $('pages').classList.toggle('draw-all', !st.penOnly && st.tool !== 'hand');
 }
@@ -382,11 +411,12 @@ document.querySelectorAll('.tool').forEach(b => b.onclick = () => {
 });
 document.querySelectorAll('.swatch').forEach(b => b.onclick = () => {
   st.color = b.dataset.color;
-  if (st.sel?.ids.size) recolorSel(st.color);
-  if (['eraser', 'hand', 'select'].includes(st.tool) && !st.sel?.ids.size) st.tool = 'pen';
+  if (st.tool === 'select' && st.sel) recolorSel(st.color); else clearSel(); // ペンのときは、これから書く色だけを変える
+  if (['eraser', 'hand', 'select'].includes(st.tool) && !st.sel) st.tool = 'pen';
   savePrefs(); updateToolbar();
 });
 document.querySelectorAll('.width').forEach(b => b.onclick = () => { st.wi = +b.dataset.w - 1; savePrefs(); updateToolbar(); });
+$('palBtn').onclick = () => { st.palOpen = !st.palOpen; savePrefs(); updateToolbar(); };
 $('numUp').onclick = () => { st.numNext++; updateToolbar(); };
 $('numDown').onclick = () => { st.numNext = Math.max(0, st.numNext - 1); updateToolbar(); };
 $('numNext').onclick = async () => {
@@ -428,10 +458,11 @@ function scheduleSave() {
 async function saveNow() {
   clearTimeout(saveT); saveT = null;
   if (!st.doc) return;
+  const { doc, ver, notes } = st; // 保存の途中で別の台本を開いても取り違えない
   for (const k of Object.keys(st.notes.pages)) if (!st.notes.pages[k].length) delete st.notes.pages[k];
-  await db.putNotes(st.ver.vid, st.notes);
-  st.doc.updated = Date.now();
-  await db.putDoc(st.doc);
+  await db.putNotes(ver.vid, notes);
+  doc.updated = Date.now();
+  await db.putDoc(doc);
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && saveT) saveNow(); });
 window.addEventListener('pagehide', () => { if (saveT) saveNow(); });
@@ -450,6 +481,52 @@ function setSel(i, ids) {
   drawPage(i);
   updateToolbar();
 }
+const selItems = () => (st.sel ? items(st.sel.page).filter(it => st.sel.ids.has(it.id)) : []);
+// 記号パレットから置いたものは、ひとまとまりで選ぶ
+function withGroups(i, list) {
+  const gs = new Set(list.map(it => it.g).filter(Boolean));
+  return new Set(items(i).filter(it => list.includes(it) || gs.has(it.g)).map(it => it.id));
+}
+// 画面に見えている範囲の真ん中（ページ座標）
+function viewCenter(i) {
+  const r = wrapEl.getBoundingClientRect(), p = st.pageEls[i].getBoundingClientRect(), s = st.sizes[i];
+  const mid = (a0, a1, b0, b1) => (Math.max(a0, b0) + Math.min(a1, b1)) / 2;
+  return [(mid(r.left, r.right, p.left, p.right) - p.left) / p.width * s.w, (mid(r.top, r.bottom, p.top, p.bottom) - p.top) / p.height * s.h];
+}
+// ページに足して、選んだ状態にする
+function addItems(i, list) {
+  const before = ink.clone(items(i));
+  items(i).push(...list);
+  commit(i, before);
+  setSel(i, new Set(list.map(it => it.id)));
+}
+$('selCopy').onclick = () => {
+  if (!st.sel) return;
+  st.clip = { items: ink.clone(selItems()), vid: st.ver.vid, page: st.sel.page, n: 0 };
+  updateToolbar();
+};
+$('selPaste').onclick = () => {
+  if (!st.clip) return;
+  const i = currentPage(), s = st.sizes[i], gs = new Map();
+  const list = ink.clone(st.clip.items);
+  for (const it of list) {
+    it.id = db.uid();
+    if (it.g) { if (!gs.has(it.g)) gs.set(it.g, db.uid()); it.g = gs.get(it.g); }
+  }
+  // 別のページなら同じ場所、同じページなら少しずらす。見えない場所になるときは画面の真ん中に置く
+  const b = ink.unionBox(list);
+  let dx = 0, dy = 0;
+  if (st.clip.page === i && st.clip.vid === st.ver.vid) dx = dy = 14 * ++st.clip.n;
+  const r = wrapEl.getBoundingClientRect(), p = st.pageEls[i].getBoundingClientRect(), k = p.width / s.w;
+  const px = p.left + (b.x + b.w / 2 + dx) * k, py = p.top + (b.y + b.h / 2 + dy) * k;
+  if (px < r.left || px > r.right || py < r.top || py > r.bottom || b.x + dx > s.w - 5 || b.y + dy > s.h - 5) {
+    const [cx, cy] = viewCenter(i);
+    dx = cx - b.x - b.w / 2; dy = cy - b.y - b.h / 2;
+  }
+  for (const it of list) ink.moveItem(it, dx, dy);
+  st.tool = 'select';
+  addItems(i, list);
+};
 function recolorSel(c) {
   const i = st.sel.page, before = ink.clone(items(i));
   for (const it of items(i)) if (st.sel.ids.has(it.id) && it.t !== 'i') it.c = c;
@@ -480,40 +557,71 @@ function canDraw(e) {
   return true;
 }
 
+// 選んだ枠の右下のつまみに触れたか
+function onHandle(e) {
+  if (!st.sel) return false;
+  const [x, y, k] = toPage(e, st.sel.page), b = ink.unionBox(selItems());
+  return Math.hypot(x - b.x - b.w - 4, y - b.y - b.h - 4) * k < 22;
+}
+
 wrapEl.addEventListener('pointerdown', e => {
-  if (g || !canDraw(e)) return;
-  const i = pageAt(e.target);
-  if (i < 0) { if (st.tool === 'select') clearSel(); return; }
+  if (g || !canDraw(e) || e.target.closest('.text-edit')) return;
+  const scaling = onHandle(e);
+  const i = scaling ? st.sel.page : pageAt(e.target);
+  if (i < 0) { clearSel(); return; }
   e.preventDefault();
   closeTextEdit();
+  if (!scaling && st.tool !== 'select') clearSel();
   const [x, y, scale] = toPage(e, i);
   const svg = st.pageEls[i].querySelector('svg.ink');
-  g = { i, id: e.pointerId, x0: x, y0: y, scale, before: ink.clone(items(i)), moved: false };
+  g = { i, id: e.pointerId, tool: st.tool, x0: x, y0: y, scale, before: ink.clone(items(i)), moved: false };
   try { wrapEl.setPointerCapture(e.pointerId); } catch (_) { /* 無視 */ }
+  // 動かす・拡大縮小の間は、選んだものの見た目だけを変形する
+  const grab = mode => {
+    g.mode = mode; g.tool = null; g.box = ink.unionBox(selItems());
+    g.els = [...svg.children].filter(n => st.sel.ids.has(n.dataset.id) || /^sel-/.test(n.getAttribute('class') || ''));
+  };
 
-  if (st.tool === 'pen' || st.tool === 'hl') {
+  if (scaling) grab('scale');
+  else if (st.tool === 'pen' || st.tool === 'hl') {
     const hl = st.tool === 'hl';
     g.item = { t: 's', id: db.uid(), k: hl ? 'hl' : 'pen', c: st.color, w: (hl ? ink.HL_W : ink.PEN_W)[st.wi], p: [+x.toFixed(2), +y.toFixed(2)] };
     g.el = ink.itemSvg(g.item);
     svg.appendChild(g.el);
+    Object.assign(g, { hx: e.clientX, hy: e.clientY, still: performance.now(), press: e.pressure });
+    g.timer = setInterval(checkHold, 50);
   } else if (st.tool === 'eraser') {
     eraseAt(i, x, y, scale);
   } else if (st.tool === 'select') {
-    const sel = st.sel?.page === i ? items(i).filter(it => st.sel.ids.has(it.id)) : [];
-    const b = sel.length ? ink.unionBox(sel) : null;
-    if (b && x >= b.x - 8 && x <= b.x + b.w + 8 && y >= b.y - 8 && y <= b.y + b.h + 8) {
-      g.mode = 'move'; g.lx = x; g.ly = y;
-    } else {
-      g.mode = 'rect';
-      g.el = ink.el('rect', { class: 'sel-box', x, y, width: 0, height: 0 });
+    const b = st.sel?.page === i ? ink.unionBox(selItems()) : null;
+    if (b && x >= b.x - 8 && x <= b.x + b.w + 8 && y >= b.y - 8 && y <= b.y + b.h + 8) grab('move');
+    else {
+      g.mode = 'lasso'; g.poly = [x, y];
+      g.el = ink.el('path', { class: 'sel-box' });
       svg.appendChild(g.el);
     }
   }
 }, { passive: false });
 
+// 線を引いたままペンを止めるか、止めて強く押すと、きれいな図形に直す
+const HOLD_MS = 550, PRESS_MS = 150, PRESS = 0.8;
+function checkHold() {
+  if (!g?.item || g.snapped || !g.moved) return;
+  const wait = performance.now() - g.still, hard = g.press >= PRESS;
+  if (wait < (hard ? PRESS_MS : HOLD_MS)) return;
+  const r = cleanShape(g.item.p);
+  if (r && !(r.kind === 'line' && wait < HOLD_MS)) {
+    g.item.p = r.p; g.snapped = true;
+    g.el.setAttribute('d', ink.pathD(r.p));
+  } else if (wait >= HOLD_MS) g.still = Infinity; // 次に動くまで試さない
+}
+
 wrapEl.addEventListener('pointermove', e => {
   if (!g || e.pointerId !== g.id) return;
   e.preventDefault();
+  if (g.snapped) return;
+  g.press = e.pressure;
+  if (g.item && Math.hypot(e.clientX - g.hx, e.clientY - g.hy) > 5) { g.hx = e.clientX; g.hy = e.clientY; g.still = performance.now(); }
   const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
   for (const ev of (evs.length ? evs : [e])) {
     const [x, y, scale] = toPage(ev, g.i);
@@ -521,52 +629,60 @@ wrapEl.addEventListener('pointermove', e => {
     if (g.item) {
       const p = g.item.p, lx = p[p.length - 2], ly = p[p.length - 1];
       if (Math.hypot(x - lx, y - ly) * scale >= 1) p.push(+x.toFixed(2), +y.toFixed(2));
-    } else if (st.tool === 'eraser') {
+    } else if (g.tool === 'eraser') {
       eraseAt(g.i, x, y, scale);
-    } else if (g.mode === 'move') {
-      const dx = x - g.lx, dy = y - g.ly;
-      g.lx = x; g.ly = y;
-      for (const it of items(g.i)) if (st.sel.ids.has(it.id)) ink.moveItem(it, dx, dy);
-    } else if (g.mode === 'rect') {
-      g.el.setAttribute('x', Math.min(x, g.x0)); g.el.setAttribute('y', Math.min(y, g.y0));
-      g.el.setAttribute('width', Math.abs(x - g.x0)); g.el.setAttribute('height', Math.abs(y - g.y0));
-      g.x1 = x; g.y1 = y;
+    } else if (g.mode === 'lasso') {
+      g.poly.push(x, y);
     }
+    g.x = x; g.y = y;
   }
   if (g.item) g.el.setAttribute('d', ink.pathD(g.item.p));
-  if (g.mode === 'move') drawPage(g.i);
+  else if (g.mode === 'lasso') {
+    let d = '';
+    for (let k = 0; k < g.poly.length; k += 2) d += `${k ? 'L' : 'M'}${g.poly[k].toFixed(1)} ${g.poly[k + 1].toFixed(1)}`;
+    g.el.setAttribute('d', d + 'Z');
+  } else if (g.mode === 'move') {
+    for (const n of g.els) n.setAttribute('transform', `translate(${g.x - g.x0} ${g.y - g.y0})`);
+  } else if (g.mode === 'scale') {
+    const { x: ax, y: ay } = g.box, vx = g.x0 - ax, vy = g.y0 - ay;
+    const f = ((g.x - ax) * vx + (g.y - ay) * vy) / (vx * vx + vy * vy);
+    const most = Math.max(g.box.w, g.box.h, 1);
+    g.f = Math.max(6 / most, Math.min(3000 / most, f)); // 小さすぎ・大きすぎを防ぐ
+    for (const n of g.els) n.setAttribute('transform', `translate(${ax} ${ay}) scale(${g.f}) translate(${-ax} ${-ay})`);
+  }
 }, { passive: false });
 
 function endGesture(e, cancel) {
   if (!g || e.pointerId !== g.id) return;
   const { i } = g;
   const [x, y] = toPage(e, i);
+  clearInterval(g.timer);
   if (g.item) {
     if (!cancel) { items(i).push(g.item); commit(i, g.before); }
     drawPage(i);
-  } else if (st.tool === 'eraser') {
+  } else if (g.tool === 'eraser') {
     if (g.erased) commit(i, g.before);
-  } else if (g.mode === 'move') {
-    if (g.moved) commit(i, g.before);
-    drawPage(i);
-  } else if (g.mode === 'rect') {
-    g.el.remove();
-    let ids;
-    if (!g.moved) {
-      const hitIt = [...items(i)].reverse().find(it => ink.hit(it, x, y, 6 / g.scale));
-      ids = new Set(hitIt ? [hitIt.id] : []);
-    } else {
-      const r = { x: Math.min(g.x0, g.x1), y: Math.min(g.y0, g.y1), w: Math.abs(g.x1 - g.x0), h: Math.abs(g.y1 - g.y0) };
-      ids = new Set(items(i).filter(it => ink.boxesTouch(ink.bbox(it), r)).map(it => it.id));
+  } else if (g.mode === 'move' || g.mode === 'scale') {
+    if (g.moved && !cancel) {
+      for (const it of selItems()) {
+        if (g.mode === 'move') ink.moveItem(it, g.x - g.x0, g.y - g.y0);
+        else ink.scaleItem(it, g.box.x, g.box.y, g.f);
+      }
+      commit(i, g.before);
     }
-    setSel(i, ids);
-  } else if (st.tool === 'num' && !cancel) {
+    drawPage(i);
+  } else if (g.mode === 'lasso') {
+    g.el.remove();
+    const hits = cancel ? [] : g.moved ? items(i).filter(it => ink.inLasso(it, g.poly))
+      : [...items(i)].reverse().filter(it => ink.hit(it, x, y, 6 / g.scale)).slice(0, 1);
+    setSel(i, withGroups(i, hits));
+  } else if (g.tool === 'num' && !cancel) {
     const it = { t: 'n', id: db.uid(), x: +x.toFixed(2), y: +y.toFixed(2), n: String(st.numNext), c: st.color, s: ink.NUM_S[st.wi] };
     items(i).push(it);
     drawPage(i); commit(i, g.before);
     if (typeof st.numNext === 'number' || /^\d+$/.test(st.numNext)) st.numNext = +st.numNext + 1;
     updateToolbar();
-  } else if (st.tool === 'text' && !cancel) {
+  } else if (g.tool === 'text' && !cancel) {
     const hitIt = [...items(i)].reverse().find(it => it.t === 'x' && ink.hit(it, x, y, 4));
     openTextEdit(i, hitIt || { t: 'x', id: db.uid(), x: +x.toFixed(2), y: +(y - ink.TEXT_S[st.wi] * 0.7).toFixed(2), v: '', c: st.color, s: ink.TEXT_S[st.wi] }, !!hitIt);
   }
@@ -592,7 +708,7 @@ wrapEl.addEventListener('touchstart', e => {
   if (e.touches.length === 2) {
     const [a, b] = e.touches;
     pinch = { d0: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), cx: (a.clientX + b.clientX) / 2, cy: (a.clientY + b.clientY) / 2, z0: st.zoom, k: 1 };
-    if (g && g.item) { g.el.remove(); g = null; }
+    if (g && g.item) { clearInterval(g.timer); g.el.remove(); g = null; }
     e.preventDefault();
     return;
   }
@@ -715,7 +831,7 @@ $('mExport').onclick = async () => {
   const editable = mode === 'edit';
   try {
     busy('PDFを作っています…', 0);
-    const bytes = await exportPdf(st.buf, st.notes, st.pdf, st.ver.hide, p => busy(null, p), editable);
+    const bytes = await exportPdf(st.buf, st.notes, st.ver.hide, p => busy(null, p), editable);
     busy(false);
     const name = `${st.doc.name}_${editable ? '書き込み_編集可' : '書き込み'}.pdf`.replace(/[\\/:*?"<>|]/g, '_');
     const file = new File([bytes], name, { type: 'application/pdf' });
@@ -816,22 +932,25 @@ $('newVersion').onchange = async e => {
     const A = await mig.pageFeatures(st.pdf, p => busy(null, p));
     busy('新しい稿のページを調べています…', 0);
     const B = await mig.pageFeatures(newPdf, p => busy(null, p));
-    const S = mig.similarity(A, B);
-    const match = mig.align(S);
+    // あとから入れたページは元の台本にないので、対応づけには使わず、そのまま引き継ぐ
+    const script = A.map((_, i) => i).filter(i => !st.notes.ins.includes(i));
+    const sim = mig.similarity(script.map(i => A[i]), B), m0 = mig.align(sim);
+    const S = {}, match = new Array(A.length).fill(-1);
+    script.forEach((i, k) => { S[i] = sim[k]; match[i] = m0[k]; });
     const rows = [];
-    const oldIdx = Object.keys(st.notes.pages).map(Number).filter(i => st.notes.pages[i]?.length).sort((a, b) => a - b);
+    const oldIdx = st.notes.order.filter(i => st.notes.pages[i]?.length || st.notes.ins.includes(i));
     busy('書き込みの位置を合わせています…', 0);
     const grayCache = new Map();
     for (let k = 0; k < oldIdx.length; k++) {
       const oi = oldIdx[k];
-      const row = { oi, target: match[oi], auto: match[oi], sim: match[oi] >= 0 ? S[oi][match[oi]] : null, items: st.notes.pages[oi] };
+      const row = { oi, target: match[oi], auto: match[oi], sim: match[oi] >= 0 ? S[oi][match[oi]] : null, items: st.notes.pages[oi] || [], ins: st.notes.ins.includes(oi) };
       if (row.target >= 0) await computeShifts(row, newPdf, grayCache);
       rows.push(row);
       busy(null, (k + 1) / oldIdx.length);
       await tick();
     }
     busy(false);
-    rv = { newBuf, newPdf, name: stem(f.name), rows, S, grayCache, thumbs: new Map() };
+    rv = { newBuf, newPdf, name: stem(f.name), rows, S, match, grayCache, thumbs: new Map() };
     openReview();
   } catch (err) {
     busy(false);
@@ -879,7 +998,7 @@ function openReview() {
     const r = document.createElement('div');
     r.className = 'rv-row';
     r.innerHTML = `
-      <div class="rv-side"><div class="cap"><b>古い稿 p.${row.oi + 1}</b><span>書き込み ${row.items.length}</span></div><div class="rv-thumb old"></div></div>
+      <div class="rv-side"><div class="cap"><b>古い稿 p.${posOf(row.oi) + 1}</b><span>書き込み ${row.items.length}</span></div><div class="rv-thumb old"></div></div>
       <div class="rv-mid">→<input class="rv-target" type="number" min="1" max="${nNew}" inputmode="numeric" aria-label="移す先のページ"><span class="chip"></span></div>
       <div class="rv-side"><div class="cap"><b class="tcap"></b><span class="why"></span></div><div class="rv-thumb new"></div></div>`;
     row.el = r;
@@ -890,7 +1009,7 @@ function openReview() {
       const v = parseInt(inp.value, 10);
       row.target = v >= 1 && v <= nNew ? v - 1 : -1;
       inp.value = row.target >= 0 ? row.target + 1 : '';
-      row.sim = row.target >= 0 ? rv.S[row.oi][row.target] : null;
+      row.sim = row.target >= 0 ? rv.S[row.oi]?.[row.target] ?? null : null;
       row.manual = row.target !== row.auto;
       if (row.target >= 0) { busy('位置を合わせています…', 0.5); await computeShifts(row, rv.newPdf, rv.grayCache); busy(false); }
       else row.groups = null;
@@ -908,13 +1027,13 @@ function openReview() {
 
 function rowStatus(row) {
   const r = row.el;
-  const none = row.target < 0;
+  const keep = row.target < 0 && row.ins, none = row.target < 0 && !keep;
   r.classList.toggle('none', none);
   r.classList.toggle('warn', !none && !!row.warn);
   const chip = r.querySelector('.chip');
   chip.className = 'chip' + (none ? ' none' : row.warn ? ' warn' : '');
-  chip.textContent = none ? '移す先なし' : row.warn ? '要確認' : row.manual ? '手で指定' : '自動';
-  r.querySelector('.tcap').textContent = none ? (rv && $('rvAppend').checked ? '最後に付ける' : '移さない') : `新しい稿 p.${row.target + 1}`;
+  chip.textContent = keep ? '入れたページ' : none ? '移す先なし' : row.warn ? '要確認' : row.manual ? '手で指定' : '自動';
+  r.querySelector('.tcap').textContent = keep ? 'そのまま引き継ぐ' : none ? (rv && $('rvAppend').checked ? '最後に付ける' : '移さない') : `新しい稿 p.${row.target + 1}`;
   const moved = (row.groups || []).filter(g => Math.hypot(g.dx, g.dy) > 2).length;
   r.querySelector('.why').textContent = none ? '' : [moved ? `位置を合わせた ${moved} か所` : '', row.warn ? '枠の中を確認' : ''].filter(Boolean).join('・');
   r.hidden = $('rvOnlyWarn').checked && !none && !row.warn;
@@ -922,9 +1041,9 @@ function rowStatus(row) {
 
 function summary() {
   const n = rv.rows.length;
-  const none = rv.rows.filter(r => r.target < 0).length;
+  const none = rv.rows.filter(r => r.target < 0 && !r.ins).length, kept = rv.rows.filter(r => r.target < 0 && r.ins).length;
   const warn = rv.rows.filter(r => r.target >= 0 && r.warn).length;
-  $('rvSummary').innerHTML = `<span>書き込みのあるページ <b>${n}</b></span><span>自動で移せる <b>${n - none - warn}</b></span><span style="color:var(--warn)">要確認 <b>${warn}</b></span><span style="color:#ff8a8e">移す先なし <b>${none}</b></span><span style="color:var(--muted)">古い稿 ${st.pdf.numPages}ページ → 新しい稿 ${rv.newPdf.numPages}ページ</span>`;
+  $('rvSummary').innerHTML = `<span>書き込みのあるページ <b>${n - kept}</b></span>${kept ? `<span>入れたページ <b>${kept}</b></span>` : ''}<span>自動で移せる <b>${n - none - warn - kept}</b></span><span style="color:var(--warn)">要確認 <b>${warn}</b></span><span style="color:#ff8a8e">移す先なし <b>${none}</b></span><span style="color:var(--muted)">古い稿 ${st.pdf.numPages}ページ → 新しい稿 ${rv.newPdf.numPages}ページ</span>`;
   rv.rows.forEach(rowStatus);
 }
 
@@ -989,16 +1108,27 @@ $('rvApply').onclick = async () => {
       } else orphans.push(row);
     }
     let buf = rv.newBuf;
-    const extra = [];
-    if (orphans.length && $('rvAppend').checked) {
+    const extra = [], ins = [], placed = new Map();
+    const keepRows = orphans.filter(r => r.ins || $('rvAppend').checked);
+    if (keepRows.length) {
       busy('移す先がないページを最後に付けています…', 0.4);
-      buf = await appendPages(rv.newBuf, st.buf, orphans.map(r => r.oi), st.ver.hide);
-      orphans.forEach((row, k) => {
+      buf = await appendPages(rv.newBuf, st.buf, keepRows.map(r => r.oi), st.ver.hide);
+      keepRows.forEach((row, k) => {
         const idx = rv.newPdf.numPages + k;
         pages[idx] = ink.clone(row.items).map(it => ({ ...it, id: db.uid() }));
-        extra.push(idx);
+        if (row.ins) { ins.push(idx); placed.set(row.oi, idx); } else extra.push(idx);
       });
     }
+    // 入れたページは、前にあったページの移り先の後ろへ置く
+    const order = Array.from({ length: rv.newPdf.numPages }, (_, i) => i);
+    const to = new Map(rv.match.map((t, oi) => [oi, t]));
+    for (const row of rv.rows) to.set(row.oi, row.target);
+    let last = -1;
+    for (const oi of st.notes.order) {
+      if (placed.has(oi)) { order.splice(order.indexOf(last) + 1, 0, placed.get(oi)); last = placed.get(oi); }
+      else if (to.get(oi) >= 0) last = to.get(oi);
+    }
+    order.push(...extra);
     busy('保存しています…', 0.8);
     const vid = db.uid();
     const now = Date.now();
@@ -1006,7 +1136,7 @@ $('rvApply').onclick = async () => {
     const nPages = pdfCheck.numPages;
     pdfCheck.destroy();
     await db.putPdf(vid, buf);
-    await db.putNotes(vid, { pages, extra, warn });
+    await db.putNotes(vid, { pages, extra, warn, ins, order });
     st.doc.versions.push({ vid, label: rv.name, date: now, pages: nPages, hide: false, from: st.ver.vid });
     st.doc.current = vid;
     st.doc.updated = now;
@@ -1015,7 +1145,7 @@ $('rvApply').onclick = async () => {
     rv.io?.disconnect(); rv.newPdf.destroy(); rv = null;
     busy(false);
     await openDoc(st.doc.id);
-    say(`新しい稿に書き込みを移しました。${nWarn ? `\nオレンジの点線の枠（${nWarn} か所）は位置が合っているか確かめてください。書き込みを直すか「選択」で動かすと枠は消えます。` : ''}${extra.length ? `\n移す先がなかった ${extra.length} ページは最後に付けました。` : ''}\n前の版はメニューの「版の履歴」から見られます。`);
+    say(`新しい稿に書き込みを移しました。${nWarn ? `\nオレンジの点線の枠（${nWarn} か所）は位置が合っているか確かめてください。書き込みを直すか「選択」で動かすと枠は消えます。` : ''}${ins.length ? `\nあとから入れたページ（${ins.length} ページ）も引き継ぎました。` : ''}${extra.length ? `\n移す先がなかった ${extra.length} ページは最後に付けました。` : ''}\n前の版はメニューの「版の履歴」から見られます。`);
   } catch (err) {
     busy(false);
     console.error(err);
@@ -1023,8 +1153,152 @@ $('rvApply').onclick = async () => {
   }
 };
 
+// ---------------- 写真・ファイルを入れる ----------------
+// 大きな写真は縮めてから貼る（保存できる量と動作の軽さのため）
+async function imageSrc(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const m = new Image(); m.onload = () => res(m); m.onerror = () => rej(new Error('この画像は開けませんでした。JPEG か PNG を使ってください。')); m.src = url; });
+    const iw = img.naturalWidth || 800, ih = img.naturalHeight || 600, k = Math.min(1, 1800 / Math.max(iw, ih));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(iw * k)); c.height = Math.max(1, Math.round(ih * k));
+    const x = c.getContext('2d');
+    x.drawImage(img, 0, 0, c.width, c.height);
+    let src = /png|svg|gif|webp/.test(file.type) ? c.toDataURL('image/png') : ''; // 透明を残す
+    if (!src || src.length > 2e6) {
+      x.globalCompositeOperation = 'destination-over'; x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+      src = c.toDataURL('image/jpeg', 0.85);
+    }
+    const out = { src, r: c.height / c.width };
+    c.width = c.height = 0;
+    return out;
+  } finally { URL.revokeObjectURL(url); }
+}
+async function placeImage(file) {
+  busy('画像を読み込んでいます…', 0.5);
+  const { src, r } = await imageSrc(file);
+  busy(false);
+  const i = currentPage(), s = st.sizes[i], [cx, cy] = viewCenter(i);
+  const w = Math.min(s.w * 0.4, s.h * 0.6 / r), h = w * r;
+  st.tool = 'select';
+  addItems(i, [{ t: 'i', id: db.uid(), x: Math.max(0, Math.min(s.w - w, cx - w / 2)), y: Math.max(0, Math.min(s.h - h, cy - h / 2)), w, h, src }]);
+}
+async function insertPdf(file) {
+  const at = currentPage();
+  busy('ファイルを読み込んでいます…', 0);
+  const add = await file.arrayBuffer(), pdf = await openPdf(add), n = pdf.numPages;
+  busy(false);
+  const ok = await ask(`「${file.name}」の ${n} ページを、今のページ（p.${posOf(at) + 1}）の後ろに入れます。\n順番は「ページ一覧」で変えられます。`, [{ label: 'やめる', value: false }, { label: '入れる', value: true, primary: true }]);
+  if (!ok) { pdf.destroy(); return; }
+  busy('ページを入れています…', 0);
+  await saveNow();
+  const base = st.sizes.length, added = await importNotes(pdf, p => busy(null, p * 0.6));
+  pdf.destroy();
+  const idxs = Array.from({ length: n }, (_, k) => k);
+  const buf = await appendPages(st.buf, add, idxs, true);
+  const notes = { ...st.notes, pages: { ...st.notes.pages }, ins: [...st.notes.ins, ...idxs.map(k => base + k)], order: [...st.notes.order] };
+  for (const k in added) notes.pages[base + +k] = added[k];
+  notes.order.splice(posOf(at) + 1, 0, ...idxs.map(k => base + k));
+  await db.putPdfNotes(st.ver.vid, buf, notes);
+  st.ver.pages = base + n;
+  await db.putDoc(st.doc);
+  await openDoc(st.doc.id, null, base);
+}
+async function addFile(f) {
+  $('menu').hidden = true;
+  if (!f) return;
+  closeTextEdit();
+  try {
+    if (await isBundle(f)) say('これは台本ノート用ファイルです。一覧の「台本を開く」から開いてください。');
+    else if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) await insertPdf(f);
+    else if (f.type.startsWith('image/') || /\.(jpe?g|png|gif|webp|heic|heif)$/i.test(f.name)) await placeImage(f);
+    else say('入れられるのは PDF と画像です。\nWord・Excel・PowerPoint などは、PDF に書き出してから入れてください。');
+  } catch (err) {
+    busy(false);
+    console.error(err);
+    say('ファイルを入れられませんでした。\n' + (err?.message || err));
+  }
+}
+for (const id of ['addPhoto', 'addFile']) $(id).onchange = e => { const f = e.target.files[0]; e.target.value = ''; addFile(f); };
+
+// ---------------- ページ一覧 ----------------
+function showOverview(current = currentPage()) {
+  closeTextEdit(); clearSel();
+  show('overview');
+  openOverview({
+    order: st.notes.order, current, size: i => st.sizes[i],
+    badge: i => [st.notes.ins.includes(i) && '入れたページ', st.notes.extra?.includes(i) && '移す先なし'].filter(Boolean).join('・'),
+    async fill(i, box) {
+      const pdf = st.pdf;
+      if (!st.thumbs.has(i)) {
+        st.thumbs.set(i, (async () => {
+          const c = await renderPage(await pdf.getPage(i + 1), document.createElement('canvas'), 320 / st.sizes[i].w, !st.ver.hide);
+          const u = c.toDataURL('image/jpeg', 0.75);
+          c.width = c.height = 0;
+          return u;
+        })());
+      }
+      const img = document.createElement('img');
+      img.draggable = false;
+      try { img.src = await st.thumbs.get(i); } catch (e) { st.thumbs.delete(i); return; }
+      if (pdf !== st.pdf) return;
+      const svg = ink.el('svg', { class: 'ink', viewBox: `0 0 ${st.sizes[i].w} ${st.sizes[i].h}` });
+      ink.drawSvg(svg, st.notes.pages[i] || []);
+      box.replaceChildren(img, svg);
+    },
+    canRemove: i => st.notes.ins.includes(i),
+    onOrder(order) { st.notes.order = order; scheduleSave(); },
+    onOpen: hideOverview,
+    async onRemove(i) {
+      const ok = await ask(`あとから入れたページ（p.${posOf(i) + 1}）を外します。このページの書き込みも消え、元に戻せません。`, [{ label: 'やめる', value: false }, { label: '外す', value: true, primary: true }]);
+      if (!ok) return;
+      try {
+        busy('ページを外しています…', 0.4);
+        await saveNow();
+        const buf = await removePage(st.buf, i), n = st.notes;
+        const shift = list => (list || []).filter(v => v !== i).map(v => (v > i ? v - 1 : v));
+        const keys = o => Object.fromEntries(Object.entries(o || {}).filter(([k]) => +k !== i).map(([k, v]) => [+k > i ? k - 1 : +k, v]));
+        const near = n.order[Math.max(0, posOf(i) - 1)];
+        await db.putPdfNotes(st.ver.vid, buf, { ...n, pages: keys(n.pages), warn: keys(n.warn), extra: shift(n.extra), ins: shift(n.ins), order: shift(n.order) });
+        st.ver.pages--;
+        await db.putDoc(st.doc);
+        await openDoc(st.doc.id);
+        showOverview(near === i ? st.notes.order[0] : near > i ? near - 1 : near);
+      } catch (err) {
+        busy(false);
+        console.error(err);
+        say('ページを外せませんでした。\n' + (err?.message || err));
+      }
+    },
+  });
+}
+let ovFrom = 0;
+function hideOverview(i) {
+  closeOverview();
+  show('viewer');
+  applyOrder();
+  layout();
+  scrollToPage(i);
+  updatePageInd();
+  rerenderVisible();
+}
+$('ovBtn').onclick = () => { ovFrom = currentPage(); showOverview(ovFrom); };
+$('ovClose').onclick = () => hideOverview(st.pageEls[ovFrom] ? ovFrom : st.notes.order[0]);
+
 // ---------------- 起動 ----------------
 loadPrefs();
+initPalette({
+  ask,
+  color: () => st.color,
+  pageScale: () => pageScale(currentPage()),
+  drop(lines, cx, cy) {
+    const page = document.elementFromPoint(cx, cy)?.closest('.page');
+    if (!page) return;
+    const i = +page.dataset.i, [x, y] = toPage({ clientX: cx, clientY: cy }, i), gid = db.uid();
+    closeTextEdit();
+    addItems(i, lines.map(p => ({ t: 's', id: db.uid(), k: 'pen', c: st.color, w: ink.PEN_W[st.wi], p: p.map((v, k) => +(v + (k % 2 ? y : x)).toFixed(2)), ...(lines.length > 1 ? { g: gid } : {}) })));
+  },
+}).catch(console.error);
 db.persist();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => { /* 使えない環境 */ });

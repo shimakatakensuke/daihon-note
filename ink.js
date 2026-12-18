@@ -3,7 +3,8 @@
 //  ペン/マーカー: {t:'s', id, k:'pen'|'hl', c, w, p:[x0,y0,x1,y1,...]}
 //  番号スタンプ : {t:'n', id, x, y, n, c, s}      x,y は中心
 //  文字         : {t:'x', id, x, y, v, c, s}      x,y は左上、s は文字サイズ
-//  画像         : {t:'i', id, x, y, w, h, src}    取り込んだ書き込み
+//  画像         : {t:'i', id, x, y, w, h, src}    写真・取り込んだ書き込み（PNG か JPEG）
+//  g があるものは、同じ g のもの同士をひとまとまりで選ぶ（記号パレットから置いたもの）
 
 export const NS = 'http://www.w3.org/2000/svg';
 export const PEN_W = [1.1, 2, 3.6];
@@ -11,19 +12,17 @@ export const HL_W = [7, 11, 17];
 export const NUM_S = [14, 18, 24];
 export const TEXT_S = [11, 14, 19];
 
-export function pathD(p) {
-  const n = p.length / 2;
+export function pathD(p, digits = 2) {
+  const n = p.length / 2, f = v => v.toFixed(digits);
   if (n === 0) return '';
   if (n === 1) return `M${p[0]} ${p[1]}l0.01 0`;
   if (n === 2) return `M${p[0]} ${p[1]}L${p[2]} ${p[3]}`;
-  let d = `M${p[0].toFixed(2)} ${p[1].toFixed(2)}`;
+  let d = `M${f(p[0])} ${f(p[1])}`;
   for (let i = 1; i < n - 1; i++) {
     const x = p[i * 2], y = p[i * 2 + 1];
-    const mx = (x + p[i * 2 + 2]) / 2, my = (y + p[i * 2 + 3]) / 2;
-    d += `Q${x.toFixed(2)} ${y.toFixed(2)} ${mx.toFixed(2)} ${my.toFixed(2)}`;
+    d += `Q${f(x)} ${f(y)} ${f((x + p[i * 2 + 2]) / 2)} ${f((y + p[i * 2 + 3]) / 2)}`;
   }
-  d += `L${p[(n - 1) * 2].toFixed(2)} ${p[(n - 1) * 2 + 1].toFixed(2)}`;
-  return d;
+  return d + `L${f(p[(n - 1) * 2])} ${f(p[(n - 1) * 2 + 1])}`;
 }
 
 function numBox(it) {
@@ -75,6 +74,32 @@ export function moveItem(it, dx, dy) {
   if (it.t === 's') {
     for (let i = 0; i < it.p.length; i += 2) { it.p[i] += dx; it.p[i + 1] += dy; }
   } else { it.x += dx; it.y += dy; }
+}
+
+// (ax, ay) を動かさずに f 倍する
+export function scaleItem(it, ax, ay, f) {
+  if (it.t === 's') {
+    for (let i = 0; i < it.p.length; i += 2) { it.p[i] = +(ax + (it.p[i] - ax) * f).toFixed(2); it.p[i + 1] = +(ay + (it.p[i + 1] - ay) * f).toFixed(2); }
+    it.w = Math.max(0.3, it.w * f);
+    return;
+  }
+  it.x = ax + (it.x - ax) * f; it.y = ay + (it.y - ay) * f;
+  if (it.t === 'i') { it.w *= f; it.h *= f; } else it.s = (it.s || 14) * f;
+}
+
+// 囲んだ線 poly の中にあるか（線は点の半分以上、それ以外は中心で決める）
+export function inLasso(it, poly) {
+  const inside = (x, y) => {
+    let c = false;
+    for (let i = 0, j = poly.length - 2; i < poly.length; j = i, i += 2) {
+      if ((poly[i + 1] > y) !== (poly[j + 1] > y) && x < (poly[j] - poly[i]) * (y - poly[i + 1]) / (poly[j + 1] - poly[i + 1]) + poly[i]) c = !c;
+    }
+    return c;
+  };
+  if (it.t !== 's') { const b = bbox(it); return inside(b.x + b.w / 2, b.y + b.h / 2); }
+  let n = 0;
+  for (let i = 0; i < it.p.length; i += 2) if (inside(it.p[i], it.p[i + 1])) n++;
+  return n >= it.p.length / 4;
 }
 
 function segDist(px, py, ax, ay, bx, by) {
@@ -215,4 +240,5 @@ export async function drawCanvas(ctx, items, scale) {
   ctx.restore();
 }
 
-export const clone = items => JSON.parse(JSON.stringify(items));
+// 写真の中身（長い文字列）は複製せず共有する
+export const clone = items => items.map(it => (it.p ? { ...it, p: it.p.slice() } : { ...it }));

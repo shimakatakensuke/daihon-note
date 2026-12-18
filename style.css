@@ -122,6 +122,42 @@ svg.ink .warn-box { fill: none; stroke: var(--warn); stroke-width: 2; stroke-das
 }
 .page-ind { min-width: 92px; font-variant-numeric: tabular-nums; }
 
+svg.ink .sel-handle { fill: #fff; stroke: #2f7cf6; stroke-width: 3; vector-effect: non-scaling-stroke; }
+
+/* 選択の操作（ページがずれないよう、浮かせて置く） */
+.selbar { position: absolute; left: 14px; bottom: calc(14px + var(--safe-b)); z-index: 6; display: flex; gap: 4px; padding: 4px; background: var(--bar); border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.35); }
+
+/* いつも使う記号（右端に、上から並べる） */
+.stage { flex: 1; min-height: 0; position: relative; display: flex; }
+.palette { position: absolute; right: 16px; top: 10px; bottom: 88px; z-index: 6; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
+.palette > * > * { pointer-events: auto; }
+.pal-head { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none; opacity: .8; }
+.pal-head .btn { min-height: 40px; padding: 0 12px; font-size: 14px; }
+.pal-head .btn.icon { width: 40px; padding: 0; font-size: 20px; }
+.pal-size { display: flex; align-items: center; background: var(--bar2); border-radius: 9px; color: var(--ink); font-size: 13px; }
+.pal-size span { min-width: 42px; text-align: center; }
+.pal-items { flex: 1; min-height: 0; display: flex; flex-direction: column; flex-wrap: wrap-reverse; align-content: flex-start; gap: 6px; }
+.pal-cell { position: relative; width: 58px; height: 58px; padding: 7px; border-radius: 10px; background: rgba(255,255,255,.75); border: 1px solid rgba(0,0,0,.25); opacity: .55; touch-action: none; cursor: grab; }
+.pal-cell:active, .palette.editing .pal-cell { opacity: 1; }
+.pal-cell svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.pal-del, .ov-del { position: absolute; right: -4px; top: -4px; width: 32px; height: 32px; border: 0; border-radius: 50%; background: var(--bad); color: #fff; font-size: 18px; line-height: 1; cursor: pointer; }
+.pal-ghost { position: fixed; z-index: 60; transform: translate(-50%, -50%); pointer-events: none; overflow: visible; opacity: .85; }
+.pad-wrap { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 14px; }
+.pad { width: min(300px, 100%); aspect-ratio: 1; background: #fff; border-radius: 10px; touch-action: none; cursor: crosshair; }
+
+/* ページ一覧 */
+#overview { background: #1b2029; }
+.ov-hint { color: var(--muted); font-size: 14px; }
+.ov-grid { flex: 1; overflow: auto; padding: 16px 16px calc(24px + var(--safe-b)); display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px; align-content: start; touch-action: pan-y; }
+.ov-cell { position: relative; padding: 6px; border-radius: 10px; background: var(--bar2); cursor: grab; }
+.ov-cell.cur { outline: 3px solid var(--accent); }
+.ov-cell.held { opacity: .3; }
+.ov-thumb { position: relative; background: #fff; border-radius: 3px; overflow: hidden; pointer-events: none; }
+.ov-thumb img, .ov-thumb svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ov-cap { display: flex; gap: 8px; align-items: baseline; padding: 4px 2px 0; font-size: 14px; }
+.ov-cap span { color: var(--warn); font-size: 12px; }
+.ov-ghost { position: fixed; z-index: 60; transform: translate(-50%, -50%) scale(1.05); pointer-events: none; opacity: .9; box-shadow: 0 12px 30px rgba(0,0,0,.5); }
+
 /* 確認画面 */
 #review { background: #1b2029; }
 .rv-title { font-size: 18px; }
@@ -135,7 +171,7 @@ svg.ink .warn-box { fill: none; stroke: var(--warn); stroke-width: 2; stroke-das
 .rv-side .cap { font-size: 13px; color: var(--muted); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .rv-side .cap b { color: var(--ink); font-size: 15px; }
 .rv-thumb { position: relative; width: 100%; aspect-ratio: 780 / 540; background: #fff; border-radius: 4px; overflow: hidden; }
-.rv-thumb img, .rv-thumb svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.rv-thumb img, .rv-thumb svg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .rv-mid { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 28px; color: var(--muted); }
 .rv-target { width: 86px; min-height: 44px; font-size: 18px; text-align: center; border-radius: 8px; border: 1px solid #444c5c; background: #11151b; color: var(--ink); }
 .chip { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: #30384a; color: var(--ink); }

@@ -35,19 +35,20 @@ const str = (v, max) => String(v ?? '').slice(0, max);
 function cleanItem(it) {
   if (!it || typeof it !== 'object') return null;
   const id = db.uid();
+  const g = typeof it.g === 'string' ? { g: it.g.slice(0, 40) } : {};
   if (it.t === 'i') {
     if (![it.x, it.y].every(num) || !pos(it.w) || !pos(it.h)) return null;
-    if (typeof it.src !== 'string' || !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(it.src)) return null;
-    return { t: 'i', id, x: it.x, y: it.y, w: it.w, h: it.h, src: it.src };
+    if (typeof it.src !== 'string' || !/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(it.src)) return null;
+    return { t: 'i', id, x: it.x, y: it.y, w: it.w, h: it.h, src: it.src, ...g };
   }
   const c = /^#[0-9a-f]{6}$/i.test(it.c) ? it.c : '#1b1b1b';
   if (it.t === 's') {
     if (!Array.isArray(it.p) || it.p.length < 2 || it.p.length % 2 || !it.p.every(num) || !pos(it.w)) return null;
-    return { t: 's', id, k: it.k === 'hl' ? 'hl' : 'pen', c, w: it.w, p: it.p };
+    return { t: 's', id, k: it.k === 'hl' ? 'hl' : 'pen', c, w: it.w, p: it.p, ...g };
   }
   if (![it.x, it.y].every(num) || !pos(it.s)) return null;
-  if (it.t === 'n') return { t: 'n', id, x: it.x, y: it.y, n: str(it.n, 100), c, s: it.s };
-  if (it.t === 'x') return { t: 'x', id, x: it.x, y: it.y, v: str(it.v, 20000), c, s: it.s };
+  if (it.t === 'n') return { t: 'n', id, x: it.x, y: it.y, n: str(it.n, 100), c, s: it.s, ...g };
+  if (it.t === 'x') return { t: 'x', id, x: it.x, y: it.y, v: str(it.v, 20000), c, s: it.s, ...g };
   return null;
 }
 
@@ -62,7 +63,7 @@ function cleanNotes(notes, nPages) {
     dropped += list.length - ok.length;
     if (ok.length) out.pages[+k] = ok;
   }
-  if (Array.isArray(notes?.extra)) out.extra = notes.extra.filter(inRange);
+  for (const k of ['extra', 'ins', 'order']) if (Array.isArray(notes?.[k])) out[k] = [...new Set(notes[k].filter(inRange))];
   for (const [k, list] of Object.entries(notes?.warn || {})) {
     if (!inRange(+k) || !Array.isArray(list)) continue;
     const ok = list.filter(b => b && [b.x, b.y, b.w, b.h].every(num)).map(b => ({ x: b.x, y: b.y, w: b.w, h: b.h }));

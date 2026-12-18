@@ -1,7 +1,8 @@
 // IndexedDB に台本・PDF・書き込みを保存する
 // docs : { id, name, created, updated, versions:[{vid,label,date,pages}], current }
 // pdfs : vid -> ArrayBuffer
-// notes: vid -> { pages: { [pageIndex]: item[] }, extra: [pageIndex...] }
+// notes: vid -> { pages: { [pageIndex]: item[] }, extra: [pageIndex...], ins: [pageIndex...], order: [pageIndex...] }
+//   pageIndex は PDF の中での番号。order は画面に並べる順番、ins はあとから入れたページ、extra は移す先がなかったページ
 
 const DB_NAME = 'daihon-note';
 let dbp = null;
@@ -65,6 +66,23 @@ export async function deleteVersion(doc, vid) {
   doc.versions = doc.versions.filter(v => v.vid !== vid);
   await putDoc(doc);
 }
+
+// PDF と書き込みを同時に入れ替える（ページの追加・削除で番号がずれないように）
+export async function putPdfNotes(vid, buf, notes) {
+  const d = await open();
+  return new Promise((resolve, reject) => {
+    const t = d.transaction(['pdfs', 'notes'], 'readwrite');
+    t.objectStore('pdfs').put(buf, vid);
+    t.objectStore('notes').put(notes, vid);
+    t.oncomplete = () => resolve();
+    t.onerror = t.onabort = () => reject(t.error);
+  });
+}
+
+// いつも使う記号（全部の台本で共通）
+const SYMBOLS = '__symbols';
+export const getSymbols = async () => (await tx('notes', 'readonly', s => req(s.get(SYMBOLS)))) || [];
+export const putSymbols = list => tx('notes', 'readwrite', s => { s.put(list, SYMBOLS); });
 
 // 保存領域を消されにくくする（ホーム画面に追加したときに効く）
 export function persist() {

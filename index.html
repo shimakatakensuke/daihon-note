@@ -68,9 +68,8 @@
       <button id="numUp" class="btn icon">＋</button>
     </div>
 
-    <div class="group" id="selGroup" hidden>
-      <button id="selDelete" class="btn">選択を削除</button>
-    </div>
+
+    <div class="group"><button id="palBtn" class="tool" title="いつも使う記号">記号</button></div>
 
     <div class="spacer"></div>
     <button id="undo" class="btn icon" title="元に戻す" aria-label="元に戻す">↶</button>
@@ -80,6 +79,8 @@
 
   <div id="menu" class="menu" hidden>
     <label class="mi">新しい稿へ移す…<input id="newVersion" type="file" accept="application/pdf" hidden></label>
+    <label class="mi">写真を入れる…<input id="addPhoto" type="file" accept="image/*" hidden></label>
+    <label class="mi">ファイルを入れる（PDF・画像）…<input id="addFile" type="file" hidden></label>
     <button class="mi" id="mExport">PDFに書き出す</button>
     <button class="mi" id="mBundle">台本ノート用ファイルで渡す</button>
     <button class="mi" id="mVersions">版の履歴</button>
@@ -88,14 +89,42 @@
     <button class="mi" id="mRename">名前を変える</button>
   </div>
 
-  <div id="pages" class="pages"></div>
+  <div class="stage">
+    <div id="pages" class="pages"></div>
+    <div id="selGroup" class="selbar" hidden>
+      <button id="selCopy" class="btn">コピー</button>
+      <button id="selPaste" class="btn">貼り付け</button>
+      <button id="selDelete" class="btn">削除</button>
+    </div>
+    <aside id="palette" class="palette" aria-label="いつも使う記号" hidden>
+      <div class="pal-head">
+        <button id="palAdd" class="btn">＋ 登録</button>
+        <button id="palEdit" class="btn">整理</button>
+        <div class="pal-size"><button id="palDown" class="btn icon" aria-label="記号を小さく">−</button><span id="palSize"></span><button id="palUp" class="btn icon" aria-label="記号を大きく">＋</button></div>
+      </div>
+      <div id="palItems" class="pal-items"></div>
+    </aside>
+  </div>
 
   <div class="pager">
+    <button id="ovBtn" class="btn">ページ一覧</button>
     <button id="zoomOut" class="btn icon" aria-label="縮小">−</button>
     <button id="zoomFit" class="btn">幅に合わせる</button>
     <button id="zoomIn" class="btn icon" aria-label="拡大">＋</button>
     <button id="pageInd" class="btn page-ind">1 / 1</button>
   </div>
+</section>
+
+<!-- ページ一覧 -->
+<section id="overview" class="screen" hidden>
+  <header class="bar">
+    <h1>ページ一覧</h1>
+    <span class="ov-hint">ドラッグで入れ替え（指は長押ししてから）・タップでそのページへ</span>
+    <div class="spacer"></div>
+    <button id="ovUndo" class="btn">元に戻す</button>
+    <button id="ovClose" class="btn primary">閉じる</button>
+  </header>
+  <div id="ovGrid" class="ov-grid"></div>
 </section>
 
 <!-- 移す内容の確認 -->
