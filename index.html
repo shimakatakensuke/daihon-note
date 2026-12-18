@@ -20,7 +20,7 @@
 <section id="home" class="screen">
   <header class="bar">
     <h1>台本ノート</h1>
-    <label class="btn primary">PDFを開く<input id="openPdf" type="file" accept="application/pdf" hidden></label>
+    <label class="btn primary">台本を開く<input id="openPdf" type="file" hidden></label>
   </header>
   <main class="home-main">
     <ul id="docList" class="doc-list"></ul>
@@ -81,6 +81,7 @@
   <div id="menu" class="menu" hidden>
     <label class="mi">新しい稿へ移す…<input id="newVersion" type="file" accept="application/pdf" hidden></label>
     <button class="mi" id="mExport">PDFに書き出す</button>
+    <button class="mi" id="mBundle">台本ノート用ファイルで渡す</button>
     <button class="mi" id="mVersions">版の履歴</button>
     <button class="mi" id="mImport">PDF内の書き込みを取り込む</button>
     <label class="mi check"><input type="checkbox" id="penOnly" checked> 指では描かない（指はスクロール）</label>

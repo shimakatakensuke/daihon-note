@@ -3,6 +3,7 @@ import { openPdf, renderPage } from './lib.js';
 import * as ink from './ink.js';
 import { readPageAnnots, countAnnots, exportPdf, appendPages } from './io.js';
 import * as mig from './migrate.js';
+import { isBundle, packDoc, unpackDoc } from './bundle.js';
 
 const $ = id => document.getElementById(id);
 const st = {
@@ -114,6 +115,7 @@ $('openPdf').onchange = async e => {
   e.target.value = '';
   if (!f) return;
   try {
+    if (await isBundle(f)) { await openBundle(f); return; }
     busy('PDFを読み込んでいます…', 0);
     const buf = await f.arrayBuffer();
     const pdf = await openPdf(buf);
@@ -145,9 +147,27 @@ $('openPdf').onchange = async e => {
   } catch (err) {
     busy(false);
     console.error(err);
-    say('PDFを開けませんでした。\n' + (err?.message || err));
+    say('ファイルを開けませんでした。\n' + (err?.message || err));
   }
 };
+
+// 台本ノート用ファイルを、新しい台本として開く
+async function openBundle(f) {
+  busy('台本を読み込んでいます…', 0.3);
+  const { doc, pdf, dropped } = await unpackDoc(f, async buf => {
+    const p = await openPdf(buf);
+    const n = p.numPages;
+    p.destroy();
+    return n;
+  });
+  const p = await openPdf(pdf);
+  doc.thumb = await makeThumb(p);
+  p.destroy();
+  await db.putDoc(doc);
+  busy(false);
+  await openDoc(doc.id);
+  if (dropped) say(`読み取れない書き込みが ${dropped} 件あり、取り除きました。`);
+}
 
 // ---------------- 台本ビュー ----------------
 let io = null;
@@ -686,7 +706,7 @@ $('mExport').onclick = async () => {
   $('menu').hidden = true;
   closeTextEdit();
   await saveNow();
-  const mode = await ask('PDFの書き出し方を選んでください。\n\n編集できるPDF：書き込みを「注釈」として入れます。GoodNotesの「編集可能」と同じ形で、ほかのアプリで消したり動かしたりでき、このアプリで開き直すと書き込みとして取り込めます。\n\n焼き込んだPDF：書き込みを台本と一体にします。どのアプリでも同じに見えますが、あとから消せません。', [
+  const mode = await ask('PDFの書き出し方を選んでください。\n\n編集できるPDF：書き込みを「注釈」として入れます。このアプリで開き直すと、書き込みとして取り込めます。注釈の編集に対応したアプリなら、消したり動かしたりもできます。\n※GoodNotesに読み込むと、書き込みは見えますが編集はできません（GoodNotesの仕様）。\n\n焼き込んだPDF：書き込みを台本と一体にします。どのアプリでも同じに見えますが、あとから消せません。', [
     { label: 'やめる', value: null },
     { label: '焼き込んだPDF', value: 'flat' },
     { label: '編集できるPDF', value: 'edit', primary: true },
@@ -699,21 +719,51 @@ $('mExport').onclick = async () => {
     busy(false);
     const name = `${st.doc.name}_${editable ? '書き込み_編集可' : '書き込み'}.pdf`.replace(/[\\/:*?"<>|]/g, '_');
     const file = new File([bytes], name, { type: 'application/pdf' });
-    const canShare = navigator.canShare?.({ files: [file] });
-    const v = await ask(`「${name}」ができました。`, [
-      { label: '閉じる', value: null },
-      ...(canShare ? [{ label: '共有・ファイルに保存', value: 'share', primary: true }] : []),
-      { label: 'ダウンロード', value: 'dl', primary: !canShare },
-    ]);
-    if (v === 'share') {
-      try { await navigator.share({ files: [file], title: name }); } catch (e) { if (e.name !== 'AbortError') downloadFile(file); }
-    } else if (v === 'dl') downloadFile(file);
+    await offerFile(file);
   } catch (err) {
     busy(false);
     console.error(err);
     say('PDFを作れませんでした。\n' + (err?.message || err));
   }
 };
+
+$('mBundle').onclick = async () => {
+  $('menu').hidden = true;
+  closeTextEdit();
+  await saveNow();
+  const n = st.doc.versions.length;
+  const mode = await ask('台本ノート用ファイルを作ります。\n台本のPDFと書き込みが入り、番号や文字もそのまま編集できます。受け取った人は、台本ノートの「台本を開く」で開きます。バックアップにも使えます。'
+    + (n > 1 ? `\n\nこの台本には ${n} つの版があります。前の版も一緒に入れますか？` : ''), [
+    { label: 'やめる', value: null },
+    ...(n > 1 ? [{ label: '全部の版', value: 'all' }] : []),
+    { label: n > 1 ? '今の版だけ' : '作る', value: 'cur', primary: true },
+  ]);
+  if (!mode) return;
+  try {
+    busy('ファイルを作っています…', 0.5);
+    const blob = await packDoc(st.doc, mode === 'all' ? st.doc.versions.map(v => v.vid) : [st.ver.vid]);
+    busy(false);
+    const name = `${st.doc.name}.daihon`.replace(/[\\/:*?"<>|]/g, '_');
+    await offerFile(new File([blob], name, { type: 'application/octet-stream' }));
+  } catch (err) {
+    busy(false);
+    console.error(err);
+    say('ファイルを作れませんでした。\n' + (err?.message || err));
+  }
+};
+
+// できたファイルを共有シートかダウンロードで渡す
+async function offerFile(file) {
+  const canShare = navigator.canShare?.({ files: [file] });
+  const v = await ask(`「${file.name}」ができました。`, [
+    { label: '閉じる', value: null },
+    ...(canShare ? [{ label: '共有・ファイルに保存', value: 'share', primary: true }] : []),
+    { label: 'ダウンロード', value: 'dl', primary: !canShare },
+  ]);
+  if (v === 'share') {
+    try { await navigator.share({ files: [file], title: file.name }); } catch (e) { if (e.name !== 'AbortError') downloadFile(file); }
+  } else if (v === 'dl') downloadFile(file);
+}
 function downloadFile(file) {
   const url = URL.createObjectURL(file);
   const a = document.createElement('a');
