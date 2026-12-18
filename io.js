@@ -149,21 +149,93 @@ function dataUrlBytes(u) {
   return a;
 }
 
-// 書き込みを描き込んだ PDF を作る。線はベクターのまま、画像と文字は小さい画像で入れる
-export async function exportPdf(buf, notes, pdfjsDoc, stripOld, onProg) {
+const f2 = v => (Math.round(v * 100) / 100).toString();
+
+// 線を PDF の描画命令にする（画面と同じ、中点を通る2次曲線 → 3次曲線に変換）
+function strokeOps(p, X, Y) {
+  const n = p.length / 2;
+  const P = i => [X(p[i * 2]), Y(p[i * 2 + 1])];
+  if (n === 1) { const [x, y] = P(0); return `${f2(x)} ${f2(y)} m ${f2(x + 0.01)} ${f2(y)} l`; }
+  let [sx, sy] = P(0);
+  let o = `${f2(sx)} ${f2(sy)} m`;
+  if (n === 2) { const [x, y] = P(1); return `${o} ${f2(x)} ${f2(y)} l`; }
+  for (let i = 1; i < n - 1; i++) {
+    const [cx, cy] = P(i), [nx, ny] = P(i + 1);
+    const ex = (cx + nx) / 2, ey = (cy + ny) / 2;
+    o += ` ${f2(sx + (2 / 3) * (cx - sx))} ${f2(sy + (2 / 3) * (cy - sy))} ${f2(ex + (2 / 3) * (cx - ex))} ${f2(ey + (2 / 3) * (cy - ey))} ${f2(ex)} ${f2(ey)} c`;
+    sx = ex; sy = ey;
+  }
+  const [lx, ly] = P(n - 1);
+  return `${o} ${f2(lx)} ${f2(ly)} l`;
+}
+
+// 書き込みを PDF の注釈として入れる（GoodNotes の「編集可能」と同じ形）
+//  ペン・マーカー → Ink 注釈（ほかのアプリで消したり動かしたりできる）
+//  番号・文字・取り込んだ画像 → Stamp 注釈（見た目は画像）
+async function addAnnots(L, doc, p, items, X, Y) {
+  const ctx = doc.context;
+  const { PDFString, PDFHexString, PDFName } = L;
+  const now = PDFString.fromDate(new Date());
+  const author = PDFHexString.fromText('台本ノート');
+  const add = dict => p.node.addAnnot(ctx.register(ctx.obj(dict)));
+  const form = (bbox, ops, resources) => ctx.register(ctx.flateStream(ops, { Type: 'XObject', Subtype: 'Form', FormType: 1, BBox: bbox, Resources: resources }));
+
+  for (const it of items) {
+    if (it.t === 's') {
+      const hl = it.k === 'hl';
+      const b = bbox(it);
+      const rect = [X(b.x), Y(b.y + b.h), X(b.x + b.w), Y(b.y)].map(v => +f2(v));
+      const c = rgbOf(L, it.c);
+      const col = [c.red, c.green, c.blue].map(v => +v.toFixed(3));
+      const ops = `q ${hl ? '/GS0 gs ' : ''}${col.join(' ')} RG ${f2(it.w)} w ${hl ? 0 : 1} J 1 j ${strokeOps(it.p, X, Y)} S Q`;
+      const res = hl ? { ExtGState: { GS0: { Type: 'ExtGState', CA: 0.38, BM: 'Multiply' } } } : {};
+      const ap = form(rect, ops, res);
+      const ink = [];
+      for (let k = 0; k < it.p.length; k += 2) ink.push(+f2(X(it.p[k])), +f2(Y(it.p[k + 1])));
+      add({
+        Type: 'Annot', Subtype: 'Ink', Rect: rect, InkList: [ink], C: col,
+        BS: { Type: 'Border', W: +f2(it.w), S: 'S' }, CA: hl ? 0.38 : 1, F: 4,
+        AP: { N: ap }, NM: PDFString.of(it.id), T: author, M: now,
+      });
+    } else {
+      let img, x, y, w, h;
+      if (it.t === 'i') { img = await doc.embedPng(dataUrlBytes(it.src)); ({ x, y, w, h } = it); }
+      else { const r = await itemPng(doc, it); ({ img, x, y, w, h } = r); }
+      const rect = [X(x), Y(y + h), X(x + w), Y(y)].map(v => +f2(v));
+      const ops = `q ${f2(w)} 0 0 ${f2(h)} ${f2(rect[0])} ${f2(rect[1])} cm /Im0 Do Q`;
+      const ap = form(rect, ops, { XObject: { Im0: img.ref } });
+      add({
+        Type: 'Annot', Subtype: 'Stamp', Name: PDFName.of('Draft'), Rect: rect, F: 4,
+        AP: { N: ap }, NM: PDFString.of(it.id), T: author, M: now,
+      });
+    }
+  }
+}
+
+// 書き込み入りの PDF を作る
+//  editable=false: 台本の印刷と同じ層に描き込む（どのアプリでも同じに見える・消せない）
+//  editable=true : 注釈として入れる（ほかのアプリで編集でき、このアプリで取り込み直せる）
+export async function exportPdf(buf, notes, pdfjsDoc, stripOld, onProg, editable = false) {
   const L = await pdflib();
   const doc = await L.PDFDocument.load(buf, { ignoreEncryption: true });
   const font = await doc.embedFont(L.StandardFonts.Helvetica);
   const pages = doc.getPages();
   const idxs = Object.keys(notes.pages).map(Number).filter(i => notes.pages[i]?.length && i < pages.length);
+  // 取り込み済みの元の注釈は、二重にならないよう先に消す（新しく入れる注釈を消さないよう、最初に）
+  if (stripOld) for (const p of pages) stripAnnots(L, p);
   let k = 0;
   for (const i of idxs) {
     const p = pages[i];
-    if (stripOld) stripAnnots(L, p);
     const cb = p.getCropBox ? p.getCropBox() : { x: 0, y: 0, ...p.getSize() };
     // ページ座標（左上原点・下向き）→ PDF 座標（左下原点・上向き）
     // 回転指定のあるページはまだ考慮していない（台本PDFでは回転なしが普通）
     const X = x => cb.x + x, Y = y => cb.y + cb.height - y;
+    if (editable) {
+      await addAnnots(L, doc, p, notes.pages[i], X, Y);
+      onProg?.(++k / idxs.length);
+      if (k % 5 === 0) await new Promise(r => setTimeout(r, 0));
+      continue;
+    }
     for (const it of notes.pages[i]) {
       if (it.t === 's') {
         const hl = it.k === 'hl';
@@ -190,7 +262,6 @@ export async function exportPdf(buf, notes, pdfjsDoc, stripOld, onProg) {
     onProg?.(++k / idxs.length);
     if (k % 5 === 0) await new Promise(r => setTimeout(r, 0));
   }
-  if (stripOld) for (const p of pages) stripAnnots(L, p);
   return doc.save();
 }
 

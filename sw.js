@@ -1,5 +1,5 @@
 // オフラインでも開けるように、アプリとライブラリをキャッシュする
-const CACHE = 'daihon-note-v1';
+const CACHE = 'daihon-note-v2';
 const APP = ['./', 'index.html', 'style.css', 'app.js', 'db.js', 'lib.js', 'ink.js', 'io.js', 'migrate.js', 'manifest.json', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {

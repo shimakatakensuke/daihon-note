@@ -686,11 +686,18 @@ $('mExport').onclick = async () => {
   $('menu').hidden = true;
   closeTextEdit();
   await saveNow();
+  const mode = await ask('PDFの書き出し方を選んでください。\n\n編集できるPDF：書き込みを「注釈」として入れます。GoodNotesの「編集可能」と同じ形で、ほかのアプリで消したり動かしたりでき、このアプリで開き直すと書き込みとして取り込めます。\n\n焼き込んだPDF：書き込みを台本と一体にします。どのアプリでも同じに見えますが、あとから消せません。', [
+    { label: 'やめる', value: null },
+    { label: '焼き込んだPDF', value: 'flat' },
+    { label: '編集できるPDF', value: 'edit', primary: true },
+  ]);
+  if (!mode) return;
+  const editable = mode === 'edit';
   try {
     busy('PDFを作っています…', 0);
-    const bytes = await exportPdf(st.buf, st.notes, st.pdf, st.ver.hide, p => busy(null, p));
+    const bytes = await exportPdf(st.buf, st.notes, st.pdf, st.ver.hide, p => busy(null, p), editable);
     busy(false);
-    const name = `${st.doc.name}_書き込み.pdf`.replace(/[\\/:*?"<>|]/g, '_');
+    const name = `${st.doc.name}_${editable ? '書き込み_編集可' : '書き込み'}.pdf`.replace(/[\\/:*?"<>|]/g, '_');
     const file = new File([bytes], name, { type: 'application/pdf' });
     const canShare = navigator.canShare?.({ files: [file] });
     const v = await ask(`「${name}」ができました。`, [
