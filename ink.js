@@ -1,0 +1,218 @@
+// 書き込み（アイテム）の描画・当たり判定
+// 座標はすべて PDF のページ単位（pt、左上が原点）
+//  ペン/マーカー: {t:'s', id, k:'pen'|'hl', c, w, p:[x0,y0,x1,y1,...]}
+//  番号スタンプ : {t:'n', id, x, y, n, c, s}      x,y は中心
+//  文字         : {t:'x', id, x, y, v, c, s}      x,y は左上、s は文字サイズ
+//  画像         : {t:'i', id, x, y, w, h, src}    取り込んだ書き込み
+
+export const NS = 'http://www.w3.org/2000/svg';
+export const PEN_W = [1.1, 2, 3.6];
+export const HL_W = [7, 11, 17];
+export const NUM_S = [14, 18, 24];
+export const TEXT_S = [11, 14, 19];
+
+export function pathD(p) {
+  const n = p.length / 2;
+  if (n === 0) return '';
+  if (n === 1) return `M${p[0]} ${p[1]}l0.01 0`;
+  if (n === 2) return `M${p[0]} ${p[1]}L${p[2]} ${p[3]}`;
+  let d = `M${p[0].toFixed(2)} ${p[1].toFixed(2)}`;
+  for (let i = 1; i < n - 1; i++) {
+    const x = p[i * 2], y = p[i * 2 + 1];
+    const mx = (x + p[i * 2 + 2]) / 2, my = (y + p[i * 2 + 3]) / 2;
+    d += `Q${x.toFixed(2)} ${y.toFixed(2)} ${mx.toFixed(2)} ${my.toFixed(2)}`;
+  }
+  d += `L${p[(n - 1) * 2].toFixed(2)} ${p[(n - 1) * 2 + 1].toFixed(2)}`;
+  return d;
+}
+
+function numBox(it) {
+  const s = it.s || 18;
+  const w = Math.max(s * 0.9, s * 0.62 * String(it.n).length + s * 0.4);
+  return { x: it.x - w / 2, y: it.y - s / 2, w, h: s };
+}
+
+function textLines(it) { return String(it.v || '').split('\n'); }
+function textBox(it) {
+  const s = it.s || 14;
+  const lines = textLines(it);
+  let w = 0;
+  for (const l of lines) {
+    let lw = 0;
+    for (const ch of l) lw += ch.charCodeAt(0) < 256 ? 0.58 : 1;
+    w = Math.max(w, lw);
+  }
+  return { x: it.x, y: it.y, w: Math.max(w * s, s), h: lines.length * s * 1.3 };
+}
+
+export function bbox(it) {
+  if (it.t === 's') {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = 0; i < it.p.length; i += 2) {
+      const x = it.p[i], y = it.p[i + 1];
+      if (x < x0) x0 = x; if (x > x1) x1 = x;
+      if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+    const h = it.w / 2;
+    return { x: x0 - h, y: y0 - h, w: x1 - x0 + it.w, h: y1 - y0 + it.w };
+  }
+  if (it.t === 'n') return numBox(it);
+  if (it.t === 'x') return textBox(it);
+  return { x: it.x, y: it.y, w: it.w, h: it.h };
+}
+
+export function unionBox(items) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const it of items) {
+    const b = bbox(it);
+    x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y);
+    x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);
+  }
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+export function moveItem(it, dx, dy) {
+  if (it.t === 's') {
+    for (let i = 0; i < it.p.length; i += 2) { it.p[i] += dx; it.p[i + 1] += dy; }
+  } else { it.x += dx; it.y += dy; }
+}
+
+function segDist(px, py, ax, ay, bx, by) {
+  const vx = bx - ax, vy = by - ay;
+  const l = vx * vx + vy * vy;
+  let t = l ? ((px - ax) * vx + (py - ay) * vy) / l : 0;
+  t = Math.max(0, Math.min(1, t));
+  const dx = ax + t * vx - px, dy = ay + t * vy - py;
+  return Math.sqrt(dx * dx + dy * dy);
+}
+
+export function hit(it, x, y, r) {
+  if (it.t === 's') {
+    const b = bbox(it);
+    if (x < b.x - r || x > b.x + b.w + r || y < b.y - r || y > b.y + b.h + r) return false;
+    const p = it.p, rr = r + it.w / 2;
+    if (p.length === 2) return Math.hypot(p[0] - x, p[1] - y) <= rr;
+    for (let i = 0; i < p.length - 2; i += 2) {
+      if (segDist(x, y, p[i], p[i + 1], p[i + 2], p[i + 3]) <= rr) return true;
+    }
+    return false;
+  }
+  const b = bbox(it);
+  return x >= b.x - r && x <= b.x + b.w + r && y >= b.y - r && y <= b.y + b.h + r;
+}
+
+export function boxesTouch(a, b) {
+  return a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h;
+}
+
+// ---- SVG ----
+export function el(tag, attrs) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  return e;
+}
+
+export function itemSvg(it) {
+  if (it.t === 's') {
+    const hl = it.k === 'hl';
+    const e = el('path', {
+      d: pathD(it.p), fill: 'none', stroke: it.c, 'stroke-width': it.w,
+      'stroke-linecap': hl ? 'butt' : 'round', 'stroke-linejoin': 'round',
+    });
+    if (hl) { e.setAttribute('stroke-opacity', '0.38'); e.setAttribute('class', 'hl'); }
+    e.dataset.id = it.id;
+    return e;
+  }
+  if (it.t === 'n') {
+    const b = numBox(it);
+    const g = el('g', {});
+    g.appendChild(el('rect', { x: b.x, y: b.y, width: b.w, height: b.h, fill: 'rgba(255,255,255,.55)', stroke: it.c, 'stroke-width': Math.max(1, b.h / 14) }));
+    const t = el('text', { x: it.x, y: it.y + b.h * 0.36, 'text-anchor': 'middle', 'font-size': b.h * 0.95, fill: it.c, 'font-family': 'Helvetica, Arial, sans-serif' });
+    t.textContent = it.n;
+    g.appendChild(t);
+    g.dataset.id = it.id;
+    return g;
+  }
+  if (it.t === 'x') {
+    const s = it.s || 14;
+    const t = el('text', { x: it.x, y: it.y, 'font-size': s, fill: it.c, 'font-family': '-apple-system, "Hiragino Sans", "Yu Gothic UI", sans-serif' });
+    textLines(it).forEach((l, i) => {
+      const sp = el('tspan', { x: it.x, y: it.y + s * (i + 1) * 1.3 - s * 0.3 });
+      sp.textContent = l || ' ';
+      t.appendChild(sp);
+    });
+    t.dataset.id = it.id;
+    return t;
+  }
+  const e = el('image', { x: it.x, y: it.y, width: it.w, height: it.h, preserveAspectRatio: 'none' });
+  e.setAttribute('href', it.src);
+  e.dataset.id = it.id;
+  return e;
+}
+
+export function drawSvg(svg, items) {
+  svg.textContent = '';
+  for (const it of items) svg.appendChild(itemSvg(it));
+}
+
+// ---- canvas（書き出し・プレビュー用）----
+const imgCache = new Map();
+function loadImg(src) {
+  if (imgCache.has(src)) return imgCache.get(src);
+  const p = new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+  imgCache.set(src, p);
+  return p;
+}
+
+export async function drawCanvas(ctx, items, scale) {
+  ctx.save();
+  ctx.scale(scale, scale);
+  for (const it of items) {
+    if (it.t === 's') {
+      const p = it.p;
+      ctx.beginPath();
+      if (p.length === 2) { ctx.moveTo(p[0], p[1]); ctx.lineTo(p[0] + 0.01, p[1]); }
+      else {
+        ctx.moveTo(p[0], p[1]);
+        const n = p.length / 2;
+        for (let i = 1; i < n - 1; i++) {
+          ctx.quadraticCurveTo(p[i * 2], p[i * 2 + 1], (p[i * 2] + p[i * 2 + 2]) / 2, (p[i * 2 + 1] + p[i * 2 + 3]) / 2);
+        }
+        ctx.lineTo(p[p.length - 2], p[p.length - 1]);
+      }
+      ctx.strokeStyle = it.c;
+      ctx.lineWidth = it.w;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = it.k === 'hl' ? 'butt' : 'round';
+      ctx.globalAlpha = it.k === 'hl' ? 0.38 : 1;
+      ctx.globalCompositeOperation = it.k === 'hl' ? 'multiply' : 'source-over';
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+    } else if (it.t === 'n') {
+      const b = numBox(it);
+      ctx.fillStyle = 'rgba(255,255,255,.55)';
+      ctx.fillRect(b.x, b.y, b.w, b.h);
+      ctx.strokeStyle = it.c;
+      ctx.lineWidth = Math.max(1, b.h / 14);
+      ctx.strokeRect(b.x, b.y, b.w, b.h);
+      ctx.fillStyle = it.c;
+      ctx.font = `${b.h * 0.95}px Helvetica, Arial, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillText(String(it.n), it.x, it.y + b.h * 0.36);
+    } else if (it.t === 'x') {
+      const s = it.s || 14;
+      ctx.fillStyle = it.c;
+      ctx.font = `${s}px -apple-system, "Hiragino Sans", "Yu Gothic UI", sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      textLines(it).forEach((l, i) => ctx.fillText(l, it.x, it.y + s * (i + 1) * 1.3 - s * 0.3));
+    } else if (it.t === 'i') {
+      try { ctx.drawImage(await loadImg(it.src), it.x, it.y, it.w, it.h); } catch (e) { /* 壊れた画像は飛ばす */ }
+    }
+  }
+  ctx.restore();
+}
+
+export const clone = items => JSON.parse(JSON.stringify(items));
