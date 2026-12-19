@@ -305,3 +305,7 @@ iframe.clip { aspect-ratio: 16 / 9; border: 0; }
 .calc-key.op { background: #23509c; }
 .calc-key.eq { background: var(--accent); font-weight: 700; }
 .calc-key:active { filter: brightness(1.35); }
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.choices .seg .btn { justify-content: center; text-align: center; padding: 0 6px; }
+.seg .btn.on { background: var(--accent); color: #fff; }
+.choices .btn[hidden] { display: none; }

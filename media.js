@@ -34,6 +34,23 @@ export function findBox(canvas, scale, px, py) {
 }
 
 // 縦横比を保って枠に収める
+// 重なっているか（小さいほうの何割まで見のがすか: slack）
+export function overlaps(a, b, slack = 0.1) {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return w > 0 && h > 0 && w * h > Math.min(a.w * a.h, b.w * b.h) * slack;
+}
+// 落とした所にいちばん近い、ほかの映像に重ならない場所。空きがなければ落とした所
+export function freeBox(page, x, y, others, w = 160, h = 90) {
+  const cx = v => Math.max(0, Math.min(page.w - w, v)), cy = v => Math.max(0, Math.min(page.h - h, v)), gap = 8;
+  const home = { x: cx(x - w / 2), y: cy(y - h / 2), w, h };
+  const xs = [home.x, ...others.flatMap(o => [cx(o.x - w - gap), cx(o.x + o.w + gap)])], ys = [home.y, ...others.flatMap(o => [cy(o.y - h - gap), cy(o.y + o.h + gap)])];
+  let best = null, far = Infinity;
+  for (const bx of xs) for (const by of ys) {
+    const b = { x: bx, y: by, w, h }, d = Math.hypot(bx - home.x, by - home.y);
+    if (d < far && !others.some(o => overlaps(b, o, 0))) { best = b; far = d; }
+  }
+  return best || home;
+}
 export function fitIn(box, ratio) {
   const w = Math.min(box.w, box.h / ratio), h = w * ratio;
   return { x: box.x + (box.w - w) / 2, y: box.y + (box.h - h) / 2, w, h };

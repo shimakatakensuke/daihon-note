@@ -10,7 +10,7 @@ import { openOverview, closeOverview } from './overview.js';
 import * as cue from './q.js';
 import { initCalc } from './calc.js';
 import { loadOcr, ocrSaved, readInk, readPrint, shapeOf, shapeDist } from './ocr.js';
-import { findBox, fitIn, shot, toUrl, player, linkImage, card, soundCard, mediaType, sizeText } from './media.js';
+import { findBox, fitIn, freeBox, overlaps, shot, toUrl, player, linkImage, card, soundCard, mediaType, sizeText } from './media.js';
 
 const $ = id => document.getElementById(id);
 const COLORS = ['#1b1b1b', '#e0262b', '#1f4fd1', '#0f8f45', '#f08a00', '#ffd400'];
@@ -1892,13 +1892,17 @@ async function dropMedia(cx, cy) {
   if (!at) return;
   const { i, x, y } = at, s = st.sizes[i];
   const old = [...items(i)].reverse().find(it => it.t === 'i' && it.ph && it.ft !== 'a' && ink.hit(it, x, y, 0));
-  let box = old && { x: old.x, y: old.y, w: old.w, h: old.h };
-  if (!box) {
+  const others = items(i).filter(it => it.t === 'i' && it.ph);
+  // 新しく置く場所。台本の四角が空いていればその中、埋まっていれば、前に置いたものに重ならない近くの場所
+  let box = null, like = old; // like: 大きさをそろえる相手
+  if (!old) {
     const c = await renderPage(await st.pdf.getPage(i + 1), document.createElement('canvas'), 2, false);
     box = findBox(c, 2, x, y);
     c.width = c.height = 0;
-    box ||= { x: Math.max(0, Math.min(s.w - 160, x - 80)), y: Math.max(0, Math.min(s.h - 90, y - 45)), w: 160, h: 90 };
+    if (box && others.some(o => overlaps(box, o))) { like = box; box = null; }
   }
+  box ||= freeBox(s, x, y, others, ...(like ? [like.w, like.h] : []));
+  let swap = false; // すでにある映像の上に置いたとき、それと入れ替えるか（ふつうは別に置く）
   const body = document.createElement('div');
   body.className = 'choices';
   const pick = (label, accept, kind) => {
@@ -1911,37 +1915,53 @@ async function dropMedia(cx, cy) {
   const act = (label, kind) => { const b = document.createElement('button'); b.className = 'btn'; b.textContent = label; b.onclick = () => st.closeDlg({ kind }); body.appendChild(b); };
   pick('スクショ・写真を入れる', 'image/*', 'image');
   pick('動画を入れる（iPad・クラウドのファイル）', 'video/*', 'video');
-  act(old ? (old.u ? 'リンクを変える' : 'この絵にリンクを付ける') : 'リンクを入れる（YouTube など）', 'link');
-  if (old?.u) act('リンクを外す', 'unlink');
-  if (old?.f) act('動画を外す（絵は残す）', 'unfile');
-  const r = await ask(old ? 'この映像をどうしますか？' : 'ここに何を入れますか？', [{ label: 'やめる', value: null }], { body });
+  act('リンクを入れる（YouTube など）', 'link');
+  if (old) {
+    const seg = document.createElement('div'), extra = [];
+    seg.className = 'seg';
+    const sw = [['別に置く', false], ['前のものと入れ替える', true]].map(([label, v]) => {
+      const b = document.createElement('button');
+      b.className = 'btn'; b.textContent = label;
+      b.onclick = () => { swap = v; show2(); };
+      seg.appendChild(b);
+      return [b, v];
+    });
+    const show2 = () => { for (const [b, v] of sw) { b.classList.toggle('on', v === swap); b.setAttribute('aria-pressed', v === swap); } for (const b of extra) b.hidden = !swap; };
+    body.prepend(seg);
+    const more = (label, kind) => { act(label, kind); extra.push(body.lastChild); };
+    more(old.u ? 'リンクだけ変える（絵は残す）' : '今の絵にリンクを付ける', 'relink');
+    if (old.u) more('リンクを外す（絵は残す）', 'unlink');
+    if (old.f) more('動画を外す（絵は残す）', 'unfile');
+    show2();
+  }
+  const r = await ask(old ? '前に置いた映像と重なっています。' : 'ここに何を入れますか？', [{ label: 'やめる', value: null }], { body });
   if (!r) return;
   try {
-    let pic = null, u = old?.u, file = old?.f ? { f: old.f, ft: old.ft, fn: old.fn } : null;
+    const base = swap ? old : null;
+    if (base) box = { x: base.x, y: base.y, w: base.w, h: base.h };
+    let pic = null, u, file = null; // 新しい絵や動画に、前のもののリンクや動画を引き継がない
     if (r.kind === 'image') { busy('画像を読み込んでいます…', 0.5); pic = await imageSrc(r.file); busy(false); }
     else if (r.kind === 'video') {
       const v = await pickFrame(r.file, box.h / box.w);
       if (!v) return;
       pic = v.pic;
-      if (v.keep) { file = await keepMedia(r.file, 'v'); if (!file) return; u = undefined; }
-    } else if (r.kind === 'unlink') u = undefined;
-    else if (r.kind === 'unfile') file = null;
-    else {
-      const v = await ask('リンクを貼り付けてください。\nYouTube・Vimeo・Googleドライブの動画は、このアプリの中で再生できます。', [{ label: 'やめる', value: null }, { label: '決定', value: '__input', primary: true }], { input: old?.u || '' });
+      if (v.keep) { file = await keepMedia(r.file, 'v'); if (!file) return; }
+    } else if (r.kind === 'link' || r.kind === 'relink') {
+      const v = await ask('リンクを貼り付けてください。\nYouTube・Vimeo・Googleドライブの動画は、このアプリの中で再生できます。', [{ label: 'やめる', value: null }, { label: '決定', value: '__input', primary: true }], { input: base?.u || '' });
       if (v == null || !v.trim()) return;
       u = toUrl(v);
       if (!u) { say('リンクとして読めませんでした。https:// で始まるものを貼り付けてください。'); return; }
-      file = null;
-      if (!old) { busy('リンクを入れています…', 0.5); pic = await linkImage(u, box.h / box.w); busy(false); }
+      if (r.kind === 'link') { busy('リンクを入れています…', 0.5); pic = await linkImage(u, box.h / box.w); busy(false); }
     }
-    if (!pic && !old) return;
+    if (!pic && !base) return;
     const before = ink.clone(items(i));
-    const it = old ? { ...old, id: db.uid() } : { t: 'i', id: db.uid(), ph: 1 };
+    const it = base ? { ...base, id: db.uid() } : { t: 'i', id: db.uid(), ph: 1 };
     if (pic) Object.assign(it, fitIn(box, pic.r), { src: pic.src });
     if (u) it.u = u; else delete it.u;
     for (const k of ['f', 'ft', 'fn']) if (file) it[k] = file[k]; else delete it[k];
-    // 入れ替えは同じ重なり順のまま。新しいものは、先に書いた手書きの下に敷く
-    st.notes.pages[i] = old ? items(i).map(v => (v === old ? it : v)) : [it, ...items(i)];
+    // 入れ替えは同じ重なり順のまま。新しいものは、先に書いた手書きの下に敷く。ただし、ほかの絵の下には隠さない
+    const list = items(i), under = list.findLastIndex(v => v.t === 'i' && overlaps(it, v, 0)) + 1;
+    st.notes.pages[i] = base ? list.map(v => (v.id === base.id ? it : v)) : [...list.slice(0, under), it, ...list.slice(under)];
     clearSel();
     drawPage(i);
     commit(i, before);
@@ -1968,7 +1988,7 @@ async function pickFrame(file, ratio) {
       throw new Error('動画の場面がまだ出ていません。少し再生して、場面が見えてから押してください。');
     }
     return { keep: ok === 'keep', pic: shot(v, v.videoWidth, v.videoHeight) };
-  } finally { v.onerror = null; v.pause(); v.removeAttribute('src'); URL.revokeObjectURL(url); }
+  } finally { v.onerror = null; v.pause(); v.removeAttribute('src'); v.load(); URL.revokeObjectURL(url); } // load() で前の動画を手放す（iPad は同時に開ける数が少ない）
 }
 // ---- 取り込んだ動画と音 ----
 // 押した瞬間に再生できるよう、台本を開いたときに用意しておく（iPad は、押してから読みに行くと再生を止めることがある）
