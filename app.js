@@ -85,13 +85,12 @@ function loadPrefs() {
       st.ws[k] = w.def.map((d, n) => { const v = p.ws?.[k]?.[n]; return v >= w.min && v <= w.max ? v : d; });
       st.wis[k] = [0, 1, 2].includes(p.wis?.[k]) ? p.wis[k] : [0, 1, 2].includes(p.wi) ? p.wi : 1;
     }
-    st.markCol = hex(p.markCol, null);
     st.saveTo = ['share', 'dl', 'dir'].includes(p.saveTo) ? p.saveTo : null;
     Object.assign(st, { tool: WIDTHS[p.tool] || ['select', 'hand'].includes(p.tool) ? p.tool : 'pen', penOnly: p.penOnly ?? true, palOpen: p.palOpen ?? true });
   }
 }
 function savePrefs() {
-  try { localStorage.setItem('daihon-prefs', JSON.stringify({ tool: st.tool, cols: st.cols, hues: st.hues, ws: st.ws, wis: st.wis, penOnly: st.penOnly, palOpen: st.palOpen, saveTo: st.saveTo, markCol: st.markCol })); } catch (e) { /* 使えない環境 */ }
+  try { localStorage.setItem('daihon-prefs', JSON.stringify({ tool: st.tool, cols: st.cols, hues: st.hues, ws: st.ws, wis: st.wis, penOnly: st.penOnly, palOpen: st.palOpen, saveTo: st.saveTo })); } catch (e) { /* 使えない環境 */ }
 }
 
 // ---------------- ホーム ----------------
@@ -569,17 +568,19 @@ document.addEventListener('pointerdown', e => { if (popBtn && !e.target.closest(
 
 const swatches = [...document.querySelectorAll('.swatch')], widthBtns = [...document.querySelectorAll('.width')];
 const penIfIdle = () => { if (['eraser', 'hand', 'select'].includes(st.tool)) st.tool = 'pen'; };
-swatches.forEach((b, k) => pressable(b, () => {
-  if (st.sel && selItems().every(it => it.t === 'b')) { st.markCol = st.cols[k]; recolorSel(st.markCol); savePrefs(); recolorPalette(); return; } // 囲みは、どの道具のときも色を変えられる。次の囲みも同じ色になる
-  if (st.tool === 'select' && st.sel) { st.color = st.cols[k]; recolorSel(st.color); } // ペンのときは、これから書く色だけを変える
-  else { clearSel(); penIfIdle(); st.color = st.cols[k]; }
+// 選んでいるものがあれば、どの道具のときもその色を変える（映像・音・画像には色がない）。これから書く色も同じ色になる
+const canRecolor = () => selItems().some(it => it.t !== 'i');
+const pickColor = k => {
+  if (!canRecolor()) { clearSel(); penIfIdle(); }
+  st.color = st.cols[k];
   savePrefs(); updateToolbar();
-}, () => { clearSel(); penIfIdle(); st.color = st.cols[k]; savePrefs(); updateToolbar(); openColorPop(b, k); }));
+};
+swatches.forEach((b, k) => pressable(b, () => { pickColor(k); recolorSel(st.color); }, () => { pickColor(k); openColorPop(b, k); }));
 
 const MORE_COLORS = ['#1b1b1b', '#5c6470', '#a3abb5', '#7a4a21', '#8f1d3a', '#e0262b', '#ff6b6b', '#ff7ab8', '#f08a00', '#ffb000', '#ffd400', '#c9e000',
   '#6cc12b', '#0f8f45', '#0c5c3a', '#12b5a5', '#19b7ea', '#1f7cf2', '#1f4fd1', '#14296b', '#6a3fd6', '#a046d8', '#d63ad0', '#ffffff'];
 function openColorPop(btn, k) {
-  const put = c => { st.cols[k] = c; st.color = c; savePrefs(); updateToolbar(); };
+  const put = (c, done = true) => { st.cols[k] = c; st.color = c; savePrefs(); updateToolbar(); if (done) recolorSel(c); };
   const grid = document.createElement('div');
   grid.className = 'pop-colors';
   for (const c of MORE_COLORS) {
@@ -590,7 +591,8 @@ function openColorPop(btn, k) {
   }
   const l = document.createElement('label'), inp = document.createElement('input');
   l.className = 'btn'; inp.type = 'color'; inp.value = st.cols[k];
-  inp.oninput = () => put(inp.value.toLowerCase());
+  inp.oninput = () => put(inp.value.toLowerCase(), false);
+  inp.onchange = () => put(inp.value.toLowerCase()); // 選んでいるものには、決まったときに1回だけ
   l.append('ほかの色を作る', inp);
   openPop(btn, 'このボタンの色を変える', grid, l);
 }
@@ -744,6 +746,7 @@ $('selPaste').onclick = () => {
   addItems(i, list);
 };
 function recolorSel(c) {
+  if (!selItems().some(it => it.t !== 'i' && it.c !== c)) return;
   const i = st.sel.page, before = ink.clone(items(i));
   for (const it of items(i)) if (st.sel.ids.has(it.id) && it.t !== 'i') it.c = c;
   drawPage(i); commit(i, before);
@@ -899,7 +902,7 @@ wrapEl.addEventListener('pointermove', e => {
   for (const ev of (evs.length ? evs : [e])) {
     const [x, y, scale] = toPage(ev, g.i);
     if (Math.hypot(x - g.x0, y - g.y0) * scale > 4) g.moved = true;
-    if (g.off && Math.hypot(x - g.x0, y - g.y0) * scale > TAP) { g.off = false; g.el?.removeAttribute('visibility'); } // 大きく動いたら、ふつうに書き始めたとみなす
+    if (g.off && g.tool !== 'eraser' && Math.hypot(x - g.x0, y - g.y0) * scale > TAP) { g.off = false; g.el?.removeAttribute('visibility'); } // 大きく動いたら、ふつうに書き始めたとみなす。消しゴムは、うっかり消さないよう、選択を外すだけにする
     if (g.item) {
       const p = g.item.p, lx = p[p.length - 2], ly = p[p.length - 1];
       if (Math.hypot(x - lx, y - ly) * scale >= 1) p.push(+x.toFixed(2), +y.toFixed(2));
@@ -1150,6 +1153,7 @@ $('fullBtn').onclick = async () => {
 };
 for (const n of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(n, () => {
   $('fullBtn').classList.toggle('on', !!fullEl());
+  root.classList.toggle('full', fullEl() === root && navigator.maxTouchPoints > 1); // iPad は左上に×が出るので、帯の中身を右へずらす
   $('fullBtn').title = fullEl() ? '全画面をやめる' : '全画面';
   $('fullBtn').setAttribute('aria-label', $('fullBtn').title);
 });
@@ -1779,8 +1783,8 @@ function dropQ(cx, cy, size) {
   if (at) addItems(at.i, [{ t: 'n', q: 1, id: db.uid(), x: +at.x.toFixed(2), y: +at.y.toFixed(2), n: 'Q', c: st.hues.pen, s: NUM_BASE * size, m: '', ms: '' }]);
 }
 
-// 囲み：落とした所の数字や言葉を見つけて、マーカーの色で囲む
-const markCol = () => st.markCol || st.hues.hl;
+// 囲み：落とした所の数字や言葉を見つけて、今選んでいる色で囲む
+const markCol = () => st.color;
 async function dropMark(cx, cy) {
   const at = dropAt(cx, cy);
   if (!at) return;
