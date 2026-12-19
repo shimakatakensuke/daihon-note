@@ -1,12 +1,12 @@
 // オフラインでも開けるように、アプリとライブラリをキャッシュする
-const CACHE = 'daihon-note-v5';
-const APP = ['./', 'index.html', 'style.css', 'app.js', 'db.js', 'lib.js', 'ink.js', 'io.js', 'migrate.js', 'bundle.js', 'shapes.js', 'palette.js', 'overview.js', 'manifest.json', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'daihon-note-v6';
+const APP = ['./', 'index.html', 'style.css', 'app.js', 'db.js', 'lib.js', 'ink.js', 'io.js', 'migrate.js', 'bundle.js', 'shapes.js', 'palette.js', 'overview.js', 'q.js', 'ocr.js', 'media.js', 'manifest.json', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(APP)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== 'daihon-ocr').map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);

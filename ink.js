@@ -3,7 +3,8 @@
 //  ペン/マーカー: {t:'s', id, k:'pen'|'hl', c, w, p:[x0,y0,x1,y1,...]}
 //  番号スタンプ : {t:'n', id, x, y, n, c, s}      x,y は中心
 //  文字         : {t:'x', id, x, y, v, c, s}      x,y は左上、s は文字サイズ
-//  画像         : {t:'i', id, x, y, w, h, src}    写真・取り込んだ書き込み（PNG か JPEG）
+//  画像         : {t:'i', id, x, y, w, h, src}    写真・取り込んだ書き込み（PNG か JPEG）。ph: 写真や映像、u: リンク
+//  番号に q があるものは Q（きっかけ）。番号は自動で振り直す。m: 読み取った言葉、ms: 読み取ったときの書き込みの目印（edit は手で直したもの）
 //  g があるものは、同じ g のもの同士をひとまとまりで選ぶ（記号パレットから置いたもの）
 
 export const NS = 'http://www.w3.org/2000/svg';
@@ -200,6 +201,17 @@ export function itemSvg(it) {
     });
     t.dataset.id = it.id;
     return t;
+  }
+  if (it.u) {
+    // リンク付き：右上の丸を押すと開く
+    const { u, ...pic } = it, g = el('g', {}), r = Math.min(10, it.h * 0.3, it.w * 0.3), cx = it.x + it.w - r - 2, cy = it.y + r + 2;
+    g.appendChild(itemSvg(pic));
+    const b = el('g', { class: 'media-open' });
+    b.append(el('circle', { cx, cy, r: r * 1.7, fill: 'transparent' }), el('circle', { cx, cy, r, fill: '#2f7cf6', stroke: '#fff', 'stroke-width': r / 7 }),
+      el('path', { d: `M${cx - r * 0.3} ${cy - r * 0.5}L${cx + r * 0.55} ${cy}L${cx - r * 0.3} ${cy + r * 0.5}Z`, fill: '#fff' }));
+    g.appendChild(b);
+    g.dataset.id = it.id;
+    return g;
   }
   const e = el('image', { x: it.x, y: it.y, width: it.w, height: it.h, preserveAspectRatio: 'none' });
   e.setAttribute('href', it.src);

@@ -14,7 +14,8 @@ function symbolSvg(s, pad = 0.06) {
   return svg;
 }
 
-// hooks: { color(), width(), pageScale(), drop(lines, clientX, clientY), ask }
+// hooks: { color(), pageScale(), drop(lines, clientX, clientY), ask, fixed: [{ label, title, w, h, drop(clientX, clientY, size) }] }
+//   fixed はいつも先頭に出るもの（Q と映像）。w,h は置くときの大きさの目安（pt）
 export async function initPalette(h) {
   hooks = h;
   try { sizeI = JSON.parse(localStorage.getItem('daihon-pal') || '{}').size ?? 2; } catch (e) { /* 使えない環境 */ }
@@ -40,6 +41,19 @@ function render() {
   $('palEdit').hidden = !list.length;
   $('palSize').textContent = `${Math.round(SIZES[sizeI] * 100)}%`;
   $('palette').classList.toggle('editing', editing);
+  for (const f of editing ? [] : hooks.fixed) {
+    const b = document.createElement('div');
+    b.className = 'pal-cell pal-fixed';
+    b.textContent = f.label; b.title = f.title;
+    b.addEventListener('pointerdown', e => {
+      const size = SIZES[sizeI], k = hooks.pageScale(), ghost = document.createElement('div');
+      ghost.className = 'pal-box';
+      ghost.textContent = f.label;
+      ghost.style.width = `${f.w(size) * k}px`; ghost.style.height = `${f.h(size) * k}px`; ghost.style.fontSize = `${Math.min(f.h(size) * 0.8, f.w(size) * 0.4) * k}px`;
+      startDrag(e, b, ghost, (x, y) => f.drop(x, y, size));
+    });
+    box.appendChild(b);
+  }
   for (const s of list) {
     const b = document.createElement('div');
     b.className = 'pal-cell';
@@ -49,20 +63,21 @@ function render() {
       x.className = 'pal-del'; x.textContent = '×'; x.setAttribute('aria-label', 'この記号を消す');
       x.onclick = async () => { list = list.filter(v => v !== s); if (!list.length) editing = false; await db.putSymbols(list); render(); };
       b.appendChild(x);
-    } else b.addEventListener('pointerdown', e => startDrag(e, b, s));
+    } else b.addEventListener('pointerdown', e => {
+      const size = BASE * SIZES[sizeI], k = hooks.pageScale(), ghost = symbolSvg(s, 0);
+      ghost.style.width = `${Math.max(s.w, 0.02) * size * k}px`;
+      ghost.style.height = `${Math.max(s.h, 0.02) * size * k}px`;
+      startDrag(e, b, ghost, (x, y) => hooks.drop(s.lines.map(p => p.map((v, i) => (v - (i % 2 ? s.h : s.w) / 2) * size)), x, y));
+    });
     box.appendChild(b);
   }
   recolorPalette();
 }
 
-function startDrag(e, cell, s) {
+function startDrag(e, cell, ghost, onDrop) {
   if (e.button) return;
   e.preventDefault();
-  const size = BASE * SIZES[sizeI], k = hooks.pageScale();
-  const ghost = symbolSvg(s, 0);
   ghost.classList.add('pal-ghost');
-  ghost.style.width = `${Math.max(s.w, 0.02) * size * k}px`;
-  ghost.style.height = `${Math.max(s.h, 0.02) * size * k}px`;
   ghost.style.color = hooks.color();
   document.body.appendChild(ghost);
   const at = ev => { ghost.style.left = `${ev.clientX}px`; ghost.style.top = `${ev.clientY}px`; };
@@ -78,7 +93,7 @@ function startDrag(e, cell, s) {
     if (ev.type === 'pointercancel') return;
     const top = document.elementFromPoint(ev.clientX, ev.clientY);
     if (!top || top.closest('#palette')) return; // パレットの上で離したらやめる
-    hooks.drop(s.lines.map(p => p.map((v, i) => (v - (i % 2 ? s.h : s.w) / 2) * size)), ev.clientX, ev.clientY);
+    onDrop(ev.clientX, ev.clientY);
   };
   cell.addEventListener('pointermove', move);
   cell.addEventListener('pointerup', end);

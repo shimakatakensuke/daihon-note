@@ -84,6 +84,11 @@ const SYMBOLS = '__symbols';
 export const getSymbols = async () => (await tx('notes', 'readonly', s => req(s.get(SYMBOLS)))) || [];
 export const putSymbols = list => tx('notes', 'readwrite', s => { s.put(list, SYMBOLS); });
 
+// 読み取りで直した言葉と、その字の形（全部の台本で共通）
+const WORDS = '__words';
+export const getWords = async () => (await tx('notes', 'readonly', s => req(s.get(WORDS)))) || [];
+export const putWords = list => tx('notes', 'readwrite', s => { s.put(list, WORDS); });
+
 // 保存領域を消されにくくする（ホーム画面に追加したときに効く）
 export function persist() {
   try { navigator.storage?.persist?.(); } catch (e) { /* 対応していない */ }

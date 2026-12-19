@@ -178,6 +178,20 @@ function pageMatrix(p) {
   return { w: b.width, h: b.height, m: [1, 0, 0, 1, b.x, b.y] };
 }
 
+// リンクを付けた絵は、PDF でも押して開けるようにする
+function addLinks(L, doc, p, items) {
+  const { h: H, m } = pageMatrix(p);
+  const T = (x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+  for (const it of items) {
+    if (it.t !== 'i' || !it.u) continue;
+    const [x0, y0] = T(it.x, H - it.y - it.h), [x1, y1] = T(it.x + it.w, H - it.y);
+    p.node.addAnnot(doc.context.register(doc.context.obj({
+      Type: 'Annot', Subtype: 'Link', Rect: [Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1)].map(v => +f2(v)), Border: [0, 0, 0], F: 4,
+      A: { Type: 'Action', S: 'URI', URI: L.PDFString.of(it.u.replace(/\\/g, '%5C').replace(/\(/g, '%28').replace(/\)/g, '%29')) },
+    })));
+  }
+}
+
 const embedImage = (doc, src) => (src.startsWith('data:image/jpeg') ? doc.embedJpg(dataUrlBytes(src)) : doc.embedPng(dataUrlBytes(src)));
 
 // 書き込みを PDF の注釈として入れる
@@ -293,6 +307,7 @@ export async function exportPdf(buf, notes, stripOld, onProg, editable = false) 
   for (const i of idxs) {
     if (editable) await addAnnots(L, doc, pages[i], notes.pages[i]);
     else await drawFlat(L, doc, pages[i], notes.pages[i], font);
+    addLinks(L, doc, pages[i], notes.pages[i]);
     onProg?.(++k / idxs.length);
     if (k % 5 === 0) await new Promise(r => setTimeout(r, 0));
   }

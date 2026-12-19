@@ -7,6 +7,9 @@ import { isBundle, packDoc, unpackDoc } from './bundle.js';
 import { cleanShape } from './shapes.js';
 import { initPalette, recolorPalette } from './palette.js';
 import { openOverview, closeOverview } from './overview.js';
+import * as cue from './q.js';
+import { loadOcr, ocrSaved, readInk, readPrint, shapeOf, shapeDist } from './ocr.js';
+import { findBox, fitIn, shot, toUrl, player, linkImage } from './media.js';
 
 const $ = id => document.getElementById(id);
 const st = {
@@ -50,7 +53,7 @@ function busy(msg, frac) {
   $('busyBar').style.width = `${Math.round((frac || 0) * 100)}%`;
 }
 const tick = () => new Promise(r => setTimeout(r, 0));
-const show = id => { for (const s of ['home', 'viewer', 'review', 'overview']) $(s).hidden = s !== id; };
+const show = id => { for (const s of ['home', 'viewer', 'review', 'overview', 'qlist']) $(s).hidden = s !== id; };
 const fmtDate = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const stem = name => name.replace(/\.pdf$/i, '');
 
@@ -242,6 +245,7 @@ async function openDoc(id, vid, focus) {
     st.notes.order = fullOrder(st.notes.order, pdf.numPages);
     st.notes.ins = (st.notes.ins || []).filter(i => i < pdf.numPages);
     if (vid) await db.putDoc(doc);
+    if (cue.renumber(st.notes.pages, st.notes.order).length) scheduleSave(); // ページの追加や稿の移行で変わった分
     busy(false);
     $('docTitle').textContent = doc.name;
     const note = doc.kind === 'note';
@@ -482,7 +486,10 @@ $('numNext').onclick = async () => {
 $('penOnly').onchange = e => { st.penOnly = e.target.checked; savePrefs(); updateToolbar(); };
 
 // ---------------- 元に戻す ----------------
+// Q の番号を上から順に振り直す
+const renumberQ = () => cue.renumber(st.notes.pages, st.notes.order);
 function commit(i, before) {
+  for (const k of renumberQ()) drawPage(k);
   st.undo.push({ i, before, after: ink.clone(items(i)) });
   if (st.undo.length > 200) st.undo.shift();
   st.redo = [];
@@ -494,9 +501,12 @@ function updateUndo() { $('undo').disabled = !st.undo.length; $('redo').disabled
 function applyHist(from, to, key) {
   const h = from.pop();
   if (!h) return;
+  const memo = new Map(items(h.i).filter(cue.isQ).map(q => [q.id, q]));
   st.notes.pages[h.i] = ink.clone(h[key]);
+  for (const q of items(h.i)) if (memo.has(q.id)) { q.m = memo.get(q.id).m; q.ms = memo.get(q.id).ms; } // Qリストで直した言葉は残す
   to.push(h);
   clearSel();
+  for (const k of renumberQ()) drawPage(k);
   drawPage(h.i);
   updateUndo();
   scheduleSave();
@@ -620,7 +630,15 @@ function onHandle(e) {
   return Math.hypot(x - b.x - b.w - 4, y - b.y - b.h - 4) * k < 22;
 }
 
+// リンクの丸を押したら開く（指はスクロールと区別するため、押して離したとき）
+const mediaAt = e => {
+  const n = e.target.closest?.('.media-open');
+  return n && items(pageAt(n)).find(it => it.id === n.parentNode.dataset.id);
+};
+wrapEl.addEventListener('click', e => { const it = e.pointerType === 'touch' && mediaAt(e); if (it) openMedia(it); });
 wrapEl.addEventListener('pointerdown', e => {
+  if (!g && e.pointerType !== 'touch' && e.button === 0 && mediaAt(e)) { e.preventDefault(); openMedia(mediaAt(e)); return; }
+  if (!g && mediaAt(e)) return;
   if (g || !canDraw(e) || e.target.closest('.text-edit')) return;
   const scaling = onHandle(e);
   const i = scaling ? st.sel.page : pageAt(e.target);
@@ -761,7 +779,7 @@ function eraseAt(i, x, y, scale) {
       if (!rest) { keep.push(it); continue; }
       changed = true;
       for (const p of rest) keep.push({ ...it, id: db.uid(), p });
-    } else if (it.t === 'i' && Math.min(it.w, it.h) > 60) {
+    } else if (it.t === 'i' && (it.ph || Math.min(it.w, it.h) > 60)) {
       keep.push(it); // 写真の上の線をこすっても、写真は消さない（写真は「選択」から削除）
     } else if (ink.hit(it, x, y, r)) changed = true;
     else keep.push(it);
@@ -787,7 +805,7 @@ wrapEl.addEventListener('touchstart', e => {
     e.preventDefault();
     return;
   }
-  if (st.tool === 'hand' || e.target.closest?.('.add-page')) return;
+  if (st.tool === 'hand' || e.target.closest?.('.add-page, .media-open')) return;
   const stylus = [...e.touches].some(t => t.touchType === 'stylus');
   if (stylus || !st.penOnly) e.preventDefault();
 }, { passive: false });
@@ -801,7 +819,7 @@ wrapEl.addEventListener('touchmove', e => {
     e.preventDefault();
     return;
   }
-  if (st.tool === 'hand' || e.target.closest?.('.add-page')) return;
+  if (st.tool === 'hand' || e.target.closest?.('.add-page, .media-open')) return;
   const stylus = [...e.touches].some(t => t.touchType === 'stylus');
   if (stylus || !st.penOnly) e.preventDefault();
 }, { passive: false });
@@ -1259,7 +1277,7 @@ async function placeImage(file) {
   const i = currentPage(), s = st.sizes[i], [cx, cy] = viewCenter(i);
   const w = Math.min(s.w * 0.4, s.h * 0.6 / r), h = w * r;
   st.tool = 'select';
-  addItems(i, [{ t: 'i', id: db.uid(), x: Math.max(0, Math.min(s.w - w, cx - w / 2)), y: Math.max(0, Math.min(s.h - h, cy - h / 2)), w, h, src }]);
+  addItems(i, [{ t: 'i', id: db.uid(), x: Math.max(0, Math.min(s.w - w, cx - w / 2)), y: Math.max(0, Math.min(s.h - h, cy - h / 2)), w, h, src, ph: 1 }]);
 }
 async function insertPdf(file) {
   const at = currentPage();
@@ -1387,6 +1405,7 @@ function hideOverview(i) {
   closeOverview();
   show('viewer');
   applyOrder();
+  for (const k of renumberQ()) drawPage(k);
   layout();
   scrollToPage(i);
   updatePageInd();
@@ -1395,10 +1414,272 @@ function hideOverview(i) {
 $('ovBtn').onclick = () => { ovFrom = currentPage(); showOverview(ovFrom); };
 $('ovClose').onclick = () => hideOverview(st.pageEls[ovFrom] ? ovFrom : st.notes.order[0]);
 
+// ---------------- Q（きっかけ） ----------------
+function dropAt(cx, cy) {
+  const page = document.elementFromPoint(cx, cy)?.closest('.page');
+  if (!page) return null;
+  closeTextEdit();
+  const i = +page.dataset.i, [x, y] = toPage({ clientX: cx, clientY: cy }, i);
+  return { i, x, y };
+}
+function dropQ(cx, cy, size) {
+  const at = dropAt(cx, cy);
+  if (at) addItems(at.i, [{ t: 'n', q: 1, id: db.uid(), x: +at.x.toFixed(2), y: +at.y.toFixed(2), n: 'Q', c: st.color, s: 18 * size, m: '', ms: '' }]);
+}
+
+let ql = null; // 開いている Qリストの行: [{ q, i, near, print, inp }]
+async function pageTexts(i) {
+  const page = await st.pdf.getPage(i + 1), vp = page.getViewport({ scale: 1 });
+  return (await page.getTextContent()).items.filter(t => t.str?.trim()).map(t => {
+    const [x, y] = vp.convertToViewportPoint(t.transform[4], t.transform[5]), h = t.height || Math.hypot(t.transform[2], t.transform[3]);
+    return { s: t.str, x, y: y - h, w: t.width, h };
+  });
+}
+async function openQlist() {
+  $('menu').hidden = true;
+  closeTextEdit(); clearSel();
+  const rows = [];
+  for (const i of st.notes.order) {
+    const qs = cue.sortQ(items(i));
+    if (!qs.length) continue;
+    const near = cue.nearby(items(i));
+    let texts = [];
+    try { texts = await pageTexts(i); } catch (e) { console.error(e); }
+    const bad = cue.garbled(texts);
+    for (const q of qs) {
+      const p = cue.printedNear(q, texts);
+      // 文字情報が壊れた PDF では、印刷も絵として読む（scan）
+      rows.push({ q, i, near: near.get(q.id), print: bad ? '' : p?.text || '', scan: bad && p ? p.lines : null });
+    }
+  }
+  if (!rows.length) { say('Qがまだありません。\n右上の「記号」を出し、「Q」を台本の置きたい場所へドラッグしてください。'); return; }
+  ql = rows;
+  show('qlist');
+  const box = $('qRows');
+  box.textContent = '';
+  for (const r of rows) {
+    const d = document.createElement('div');
+    d.className = 'q-row';
+    d.innerHTML = '<button class="q-go"><span></span><small></small></button><div class="q-ink"></div><input type="text" placeholder="言葉を書く"><div class="q-print"></div>';
+    d.querySelector('.q-go span').textContent = r.q.n;
+    d.querySelector('.q-go small').textContent = `p.${posOf(r.i) + 1}`;
+    d.querySelector('.q-go').onclick = () => { closeQlist(); scrollToPage(r.i); };
+    r.printEl = d.querySelector('.q-print');
+    r.printEl.textContent = r.print ? `台本：${r.print}` : '';
+    const show = [...r.near.strokes, ...r.near.texts];
+    if (show.length) {
+      const b = ink.unionBox(show), svg = ink.el('svg', { class: 'ink', viewBox: `${b.x - 2} ${b.y - 2} ${b.w + 4} ${b.h + 4}` });
+      ink.drawSvg(svg, show);
+      d.querySelector('.q-ink').appendChild(svg);
+    } else d.querySelector('.q-ink').style.visibility = 'hidden';
+    r.inp = d.querySelector('input');
+    r.inp.value = r.q.m || '';
+    r.inp.onchange = () => { r.q.m = r.inp.value.trim(); r.q.ms = 'edit'; scheduleSave(); learn(r).catch(console.error); };
+    box.appendChild(d);
+  }
+  const saved = await ocrSaved();
+  $('qHint').textContent = saved ? '読み取りは間違えることがあります。直した言葉は、次から同じ字を見つけると自動で使います。'
+    : '「手書きを読み取る」を押すと、Qの近くの手書きを文字にします。初回だけ約30MBを読み込みます（Wi-Fiがおすすめ）。書いた内容は外に送りません。';
+  if (saved && ql === rows) readQlist();
+}
+// 直した言葉を、字の形と一緒に覚える（短い言葉だけ）。言葉が2つ以上あるときは、空白で区切った数が同じなら1つずつ覚える
+const shapeable = ss => (ss.length && ss.length <= 14 ? shapeOf(ss) : null);
+async function learn(r) {
+  const ws = r.near.words, typed = r.near.texts.length;
+  const vs = ws.length === 1 ? [r.q.m] : r.q.m.split(/\s+/);
+  if (typed || vs.length !== ws.length) return;
+  let list = await db.getWords();
+  ws.forEach((ss, k) => {
+    const p = vs[k] && shapeable(ss);
+    if (!p) return;
+    list = list.filter(w => !(w.n === ss.length && shapeDist(w.p, p) < 0.02));
+    list.push({ v: vs[k], n: ss.length, p });
+  });
+  await db.putWords(list.slice(-300));
+  // 表のほかの行にも同じ字があれば、直した言葉に置き換える
+  const learned = list.slice(-ws.length);
+  const same = (ql || []).filter(o => o !== r && o.q.ms !== 'edit' && o.near.words.some(ss => recall(learned, ss) != null));
+  for (const o of same) o.q.ms = '';
+  if (same.length) await readQlist();
+}
+// 覚えた字の中から、いちばん似たもの
+function recall(words, ss) {
+  const p = shapeable(ss);
+  let v = null, d = 0.035;
+  if (p) for (const w of words) if (Math.abs(w.n - ss.length) <= 1) { const e = shapeDist(w.p, p); if (e < d) { d = e; v = w.v; } }
+  return v;
+}
+let reading = false;
+async function readQlist() {
+  if (reading) return;
+  reading = true;
+  const rows = ql;
+  const prep = async () => {
+    if (ready) return;
+    busy('読み取りの準備をしています…（初回だけ時間がかかります）', 0);
+    await loadOcr(f => busy(null, f));
+    ready = true;
+  };
+  try {
+    const words = await db.getWords();
+    let k = 0, page = null;
+    for (const r of rows) {
+      const sign = cue.inkSign(r.near), typed = r.near.texts.map(t => t.v.trim()).join(' ');
+      const want = sign + typed;
+      if (r.q.ms !== 'edit' && r.q.ms !== want.slice(0, 60)) {
+        const out = [typed];
+        for (const ss of r.near.words) {
+          let v = recall(words, ss);
+          if (v == null) {
+            await prep();
+            busy(`手書きを読み取っています…（${r.q.n}）`, k / rows.length);
+            await tick();
+            v = await readInk(ss);
+          }
+          out.push(v);
+        }
+        const text = out.filter(Boolean).join(' ');
+        if (ql !== rows) break;
+        if (r.q.ms !== 'edit') { r.q.m = text; r.q.ms = want.slice(0, 60); r.inp.value = text; }
+      }
+      if (r.scan) {
+        const key = `${st.ver.vid}:${r.i}:${r.scan.map(l => `${Math.round(l.x)},${Math.round(l.y)}`).join(';')}`;
+        if (!scanned.has(key)) {
+          await prep();
+          busy(`台本の文字を読み取っています…（${r.q.n}）`, k / rows.length);
+          await tick();
+          if (page?.i !== r.i) page = { i: r.i, c: await renderPage(await st.pdf.getPage(r.i + 1), document.createElement('canvas'), 3, false) };
+          const t = [];
+          for (const l of r.scan) t.push(await readPrint(page.c, { x: l.x * 3, y: l.y * 3, w: l.w * 3, h: l.h * 3 }));
+          scanned.set(key, t.join(''));
+        }
+        r.print = scanned.get(key); r.scan = null;
+        r.printEl.textContent = r.print ? `台本：${r.print}` : '';
+      }
+      k++;
+    }
+    scheduleSave();
+  } catch (err) {
+    console.error(err);
+    busy(false);
+    say('読み取れませんでした。\n' + (err?.message || err));
+  }
+  busy(false);
+  reading = false;
+}
+let ready = false;
+const scanned = new Map(); // 絵から読んだ印刷の言葉（開いている間だけ覚える）
+function closeQlist() { if (document.activeElement?.blur) document.activeElement.blur(); ql = null; $('qRows').textContent = ''; show('viewer'); rerenderVisible(); }
+const qTable = () => [['Q', 'ページ', '言葉', '台本の印刷'], ...ql.map(r => [r.q.n, String(posOf(r.i) + 1), r.inp.value.trim(), r.print])];
+$('mQlist').onclick = openQlist;
+$('qRead').onclick = readQlist;
+$('qClose').onclick = closeQlist;
+$('qCopy').onclick = async () => {
+  const t = qTable().map(r => r.map(v => v.replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\n');
+  try { await navigator.clipboard.writeText(t); say('Qリストをコピーしました。Excel やスプレッドシート、メモに貼り付けられます。'); } catch (e) { say('コピーできませんでした。「CSVで保存」を使ってください。'); }
+};
+$('qCsv').onclick = () => {
+  const t = '\ufeff' + qTable().map(r => r.map(v => `"${v.replace(/"/g, '""')}"`).join(',')).join('\r\n');
+  offerFile(new File([t], `${st.doc.name}_Qリスト.csv`, { type: 'text/csv' }));
+};
+
+// ---------------- 映像（四角に入れる） ----------------
+async function dropMedia(cx, cy) {
+  const at = dropAt(cx, cy);
+  if (!at) return;
+  const { i, x, y } = at, s = st.sizes[i];
+  const old = [...items(i)].reverse().find(it => it.t === 'i' && it.ph && ink.hit(it, x, y, 0));
+  let box = old && { x: old.x, y: old.y, w: old.w, h: old.h };
+  if (!box) {
+    const c = await renderPage(await st.pdf.getPage(i + 1), document.createElement('canvas'), 2, false);
+    box = findBox(c, 2, x, y);
+    c.width = c.height = 0;
+    box ||= { x: Math.max(0, Math.min(s.w - 160, x - 80)), y: Math.max(0, Math.min(s.h - 90, y - 45)), w: 160, h: 90 };
+  }
+  const body = document.createElement('div');
+  body.className = 'choices';
+  const pick = (label, accept, kind) => {
+    const l = document.createElement('label'), f = document.createElement('input');
+    l.className = 'btn'; f.type = 'file'; f.accept = accept; f.hidden = true;
+    l.append(label, f);
+    f.onchange = () => { if (f.files[0]) st.closeDlg({ kind, file: f.files[0] }); };
+    body.appendChild(l);
+  };
+  const act = (label, kind) => { const b = document.createElement('button'); b.className = 'btn'; b.textContent = label; b.onclick = () => st.closeDlg({ kind }); body.appendChild(b); };
+  pick('スクショ・写真を入れる', 'image/*', 'image');
+  pick('動画から場面を選んで入れる', 'video/*', 'video');
+  act(old ? (old.u ? 'リンクを変える' : 'この絵にリンクを付ける') : 'リンクを入れる（YouTube など）', 'link');
+  if (old?.u) act('リンクを外す', 'unlink');
+  const r = await ask(old ? 'この映像をどうしますか？' : 'ここに何を入れますか？', [{ label: 'やめる', value: null }], { body });
+  if (!r) return;
+  try {
+    let pic = null, u = old?.u;
+    if (r.kind === 'image') { busy('画像を読み込んでいます…', 0.5); pic = await imageSrc(r.file); busy(false); }
+    else if (r.kind === 'video') pic = await pickFrame(r.file);
+    else if (r.kind === 'unlink') u = undefined;
+    else {
+      const v = await ask('リンクを貼り付けてください。\nYouTube・Vimeo・Googleドライブの動画は、このアプリの中で再生できます。', [{ label: 'やめる', value: null }, { label: '決定', value: '__input', primary: true }], { input: old?.u || '' });
+      if (v == null || !v.trim()) return;
+      u = toUrl(v);
+      if (!u) { say('リンクとして読めませんでした。https:// で始まるものを貼り付けてください。'); return; }
+      if (!old) { busy('リンクを入れています…', 0.5); pic = await linkImage(u, box.h / box.w); busy(false); }
+    }
+    if (!pic && !old) return;
+    if (r.kind === 'video' && !pic) return;
+    const before = ink.clone(items(i));
+    const it = old ? { ...old, id: db.uid() } : { t: 'i', id: db.uid(), ph: 1 };
+    if (pic) Object.assign(it, fitIn(box, pic.r), { src: pic.src });
+    if (u) it.u = u; else delete it.u;
+    // 入れ替えは同じ重なり順のまま。新しいものは、先に書いた手書きの下に敷く
+    st.notes.pages[i] = old ? items(i).map(v => (v === old ? it : v)) : [it, ...items(i)];
+    clearSel();
+    drawPage(i);
+    commit(i, before);
+  } catch (err) {
+    busy(false);
+    console.error(err);
+    say('映像を入れられませんでした。\n' + (err?.message || err));
+  }
+}
+// 動画を見ながら、貼る場面を選ぶ
+async function pickFrame(file) {
+  const url = URL.createObjectURL(file), v = document.createElement('video');
+  Object.assign(v, { className: 'clip', controls: true, playsInline: true, muted: true, preload: 'auto', src: url });
+  v.setAttribute('playsinline', '');
+  let bad = false;
+  v.onerror = () => { bad = true; st.closeDlg(false); };
+  try {
+    const ok = await ask('貼りたい場面で止めて、「この場面を貼る」を押してください。', [{ label: 'やめる', value: false }, { label: 'この場面を貼る', value: true, primary: true }], { body: v });
+    if (bad) throw new Error('この動画は開けませんでした。スクショを撮って「スクショ・写真を入れる」から入れてください。');
+    if (!ok) return null;
+    if (v.readyState < 2 || !v.videoWidth) throw new Error('動画の場面がまだ出ていません。少し再生して、場面が見えてから押してください。');
+    return shot(v, v.videoWidth, v.videoHeight);
+  } finally { v.onerror = null; v.pause(); v.removeAttribute('src'); URL.revokeObjectURL(url); }
+}
+function openMedia(it) {
+  const u = toUrl(it.u);
+  if (!u) return;
+  const p = player(u), body = document.createElement('div'), a = document.createElement('a');
+  if (p) {
+    const f = document.createElement(p.kind === 'video' ? 'video' : 'iframe');
+    f.className = 'clip';
+    if (p.kind === 'video') { f.controls = true; f.playsInline = true; } else { f.allow = 'fullscreen; picture-in-picture; encrypted-media'; f.allowFullscreen = true; f.referrerPolicy = 'strict-origin-when-cross-origin'; }
+    f.src = p.src;
+    body.appendChild(f);
+  }
+  a.className = 'open-link'; a.href = u; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = `ブラウザで開く：${u}`;
+  body.appendChild(a);
+  ask(p ? '映像' : 'リンク', [{ label: '閉じる', value: true, primary: true }], { body }).then(() => { $('dlgBody').textContent = ''; }); // 再生を止める
+}
+
 // ---------------- 起動 ----------------
 loadPrefs();
 initPalette({
   ask,
+  fixed: [
+    { label: 'Q', title: 'Q（上から順に番号が付く）', w: s => 29 * s, h: s => 18 * s, drop: dropQ },
+    { label: '映像', title: '台本の四角に、スクショ・動画の場面・リンクを入れる', w: () => 64, h: () => 36, drop: dropMedia },
+  ],
   color: () => st.color,
   pageScale: () => pageScale(currentPage()),
   drop(lines, cx, cy) {

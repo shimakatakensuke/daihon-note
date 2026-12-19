@@ -211,3 +211,27 @@ svg.ink .sel-handle { fill: #fff; stroke: #2f7cf6; stroke-width: 3; vector-effec
 .paper i { width: 64px; height: 64px; border-radius: 3px; background: #fff; }
 .paper i.ruled { background: repeating-linear-gradient(#fff 0 11px, #8fa9c8 11px 12px); }
 .paper i.grid { background: repeating-linear-gradient(transparent 0 11px, #8fa9c8 11px 12px), repeating-linear-gradient(90deg, #fff 0 11px, #8fa9c8 11px 12px); }
+
+/* Q と映像（パレットの先頭） */
+.pal-fixed { display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 18px; color: inherit; opacity: .8; }
+.pal-box { display: flex; align-items: center; justify-content: center; border: 2px solid currentColor; background: rgba(255,255,255,.7); font-weight: 700; white-space: nowrap; }
+svg.ink .media-open { cursor: pointer; }
+
+/* 映像を入れる */
+.choices { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+.choices .btn { justify-content: flex-start; min-height: 52px; font-size: 16px; text-align: left; }
+.clip { width: 100%; max-height: 50vh; background: #000; border-radius: 8px; margin-bottom: 14px; }
+iframe.clip { aspect-ratio: 16 / 9; border: 0; }
+.open-link { display: block; margin-bottom: 14px; color: #8ab8ff; word-break: break-all; }
+
+/* Qリスト */
+#qlist { background: #1b2029; }
+.q-hint { margin: 0; padding: 10px 16px; color: var(--muted); font-size: 14px; }
+.q-rows { flex: 1; overflow: auto; padding: 0 16px calc(24px + var(--safe-b)); }
+.q-row { display: grid; grid-template-columns: 92px minmax(90px, 200px) minmax(0, 1fr) minmax(0, 200px); gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid #333b49; }
+.q-go { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; border: 0; background: var(--bar2); color: var(--ink); border-radius: 9px; padding: 8px 12px; font-size: 18px; font-weight: 700; cursor: pointer; }
+.q-go small { font-size: 12px; font-weight: 400; color: var(--muted); }
+.q-ink { height: 56px; background: #fff; border-radius: 6px; }
+.q-ink svg { width: 100%; height: 100%; display: block; }
+.q-row input { width: 100%; min-height: 48px; box-sizing: border-box; border: 1px solid #465064; border-radius: 8px; background: #11151c; color: var(--ink); font-size: 17px; padding: 0 10px; }
+.q-print { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }

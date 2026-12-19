@@ -80,6 +80,7 @@
 
   <div id="menu" class="menu" hidden>
     <label class="mi">新しい稿へ移す…<input id="newVersion" type="file" accept="application/pdf" hidden></label>
+    <button class="mi" id="mQlist">Qリスト</button>
     <button class="mi" id="mBlank">ノートのページを足す…</button>
     <label class="mi">写真を入れる…<input id="addPhoto" type="file" accept="image/*" hidden></label>
     <label class="mi">ファイルを入れる（PDF・画像）…<input id="addFile" type="file" hidden></label>
@@ -127,6 +128,20 @@
     <button id="ovClose" class="btn primary">閉じる</button>
   </header>
   <div id="ovGrid" class="ov-grid"></div>
+</section>
+
+<!-- Q（きっかけ）の一覧 -->
+<section id="qlist" class="screen" hidden>
+  <header class="bar">
+    <h1>Qリスト</h1>
+    <button id="qRead" class="btn primary">手書きを読み取る</button>
+    <div class="spacer"></div>
+    <button id="qCopy" class="btn">表をコピー</button>
+    <button id="qCsv" class="btn">CSVで保存</button>
+    <button id="qClose" class="btn">閉じる</button>
+  </header>
+  <p id="qHint" class="q-hint"></p>
+  <div id="qRows" class="q-rows"></div>
 </section>
 
 <!-- 移す内容の確認 -->
