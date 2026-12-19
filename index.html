@@ -35,17 +35,15 @@
 <!-- 台本ビュー -->
 <section id="viewer" class="screen" hidden>
   <header class="bar tools">
-    <button id="back" class="btn icon" title="一覧へ" aria-label="一覧へ">‹</button>
-    <div class="title-wrap"><span id="docTitle" class="doc-title"></span><span id="verLabel" class="ver"></span></div>
+    <button id="back" class="btn icon" title="一覧へ" aria-label="一覧へ"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
 
     <div class="group" id="toolGroup">
-      <button class="tool" data-tool="pen" title="ペン">ペン</button>
-      <button class="tool" data-tool="hl" title="マーカー">マーカー</button>
-      <button class="tool" data-tool="eraser" title="消しゴム">消す</button>
-      <button class="tool" data-tool="select" title="選んで動かす">選択</button>
-      <button class="tool" data-tool="num" title="番号スタンプ">番号</button>
-      <button class="tool" data-tool="text" title="文字">文字</button>
-      <button class="tool" data-tool="hand" title="スクロール">手</button>
+      <button class="tool" data-tool="pen" title="ペン" aria-label="ペン"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1.2-4.6L16.6 4a1.8 1.8 0 0 1 2.6 0l.8.8a1.8 1.8 0 0 1 0 2.6L8.6 18.8z"/><path d="M14.5 6.2l3.3 3.3"/></svg></button>
+      <button class="tool" data-tool="hl" title="マーカー" aria-label="マーカー"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l7.5-7.5 4 4L13 15"/><path d="M9 11l4 4-2.2 2.2H6.8V13.2z"/><path d="M3 21h18" stroke-width="3.2"/></svg></button>
+      <button class="tool" data-tool="eraser" title="消しゴム" aria-label="消しゴム"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 19.5L3.8 14.8a1.6 1.6 0 0 1 0-2.3l8.7-8.7a1.6 1.6 0 0 1 2.3 0l5 5a1.6 1.6 0 0 1 0 2.3l-8.4 8.4z"/><path d="M8.3 8l7.7 7.7M8 20h13"/></svg></button>
+      <button class="tool" data-tool="select" title="選んで動かす" aria-label="選んで動かす"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M12 4h3M19 4.6V8M4 12v3M8 19H5.5A1.5 1.5 0 0 1 4 18" /><path d="M11 10.5l9.5 3.6-4.2 1.8-1.8 4.3z" fill="currentColor"/></svg></button>
+      <button class="tool" data-tool="text" title="文字" aria-label="文字"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7V4.5h14V7M12 4.5V19.5M9 19.5h6"/></svg></button>
+      <button class="tool" data-tool="hand" title="スクロール" aria-label="スクロール"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 12.5V6a1.5 1.5 0 0 1 3 0v5V4.5a1.5 1.5 0 0 1 3 0V11V6a1.5 1.5 0 0 1 3 0v8.5c0 4-2.3 6.5-5.8 6.5-3 0-4.3-1.4-5.7-3.8L3.7 14a1.5 1.5 0 0 1 2.5-1.7L8 14.5"/></svg></button>
     </div>
 
     <div class="group" id="colorGroup">
@@ -63,42 +61,47 @@
       <button class="width" aria-label="太さ3" title="長押しで太さを変える"><i style="--s:10px"></i></button>
     </div>
 
-    <div class="group" id="numGroup" hidden>
-      <button id="numDown" class="btn icon">−</button>
-      <span id="numNext" class="num-next">1</span>
-      <button id="numUp" class="btn icon">＋</button>
+    <div class="group slot" id="selGroup">
+      <button id="selCopy" class="btn icon" title="コピー" aria-label="コピー"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="11.5" height="12" rx="1.8"/><path d="M15.5 5.5V5A1.5 1.5 0 0 0 14 3.5H5.5A1.5 1.5 0 0 0 4 5v9.5A1.5 1.5 0 0 0 5.5 16"/></svg></button>
+      <button id="selPaste" class="btn icon" title="貼り付け" aria-label="貼り付け"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5H6.5A1.5 1.5 0 0 0 5 6.5v12.5A1.5 1.5 0 0 0 6.5 20.5h11A1.5 1.5 0 0 0 19 19V6.5A1.5 1.5 0 0 0 17.5 5H15"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M12 10v7M9 14.3l3 3 3-3"/></svg></button>
+      <button id="selDelete" class="btn icon" title="削除" aria-label="削除"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16M9 6.5V4h6v2.5M6 6.5l1 14h10l1-14M10 10.5v6M14 10.5v6"/></svg></button>
     </div>
 
-
-    <div class="group"><button id="palBtn" class="tool" title="いつも使う記号">記号</button></div>
+    <div class="group"><button id="palBtn" class="tool" title="いつも使う記号" aria-label="いつも使う記号"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z"/></svg></button><button id="calcBtn" class="btn icon" title="電卓" aria-label="電卓"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8.5 7h7M8.5 11.5h.01M12 11.5h.01M15.5 11.5h.01M8.5 14.5h.01M12 14.5h.01M15.5 14.5h.01M8.5 17.5h.01M12 17.5h.01M15.5 17.5h.01"/></svg></button></div>
 
     <div class="spacer"></div>
-    <button id="undo" class="btn icon big" title="元に戻す" aria-label="元に戻す">↶</button>
-    <button id="redo" class="btn icon big" title="やり直す" aria-label="やり直す">↷</button>
-    <button id="menuBtn" class="btn" aria-haspopup="true">メニュー</button>
+    <button id="saveBtn" class="btn icon" title="保存する" aria-label="保存する"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v11M7.5 10.5l4.5 4.5 4.5-4.5M4 15.5v3A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5v-3"/></svg></button>
+    <div class="hist">
+      <button id="undo" class="btn icon big" title="元に戻す" aria-label="元に戻す"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 4.5L3.5 9.5l5 5"/><path d="M4 9.5h10.5a5.5 5.5 0 0 1 0 11H9"/></svg></button>
+      <button id="redo" class="btn icon big" title="やり直す" aria-label="やり直す"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 4.5l5 5-5 5"/><path d="M20 9.5H9.5a5.5 5.5 0 0 0 0 11H15"/></svg></button>
+    </div>
+    <div class="group">
+      <button id="ovBtn" class="btn icon" title="ページ一覧" aria-label="ページ一覧"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1"/></svg></button>
+      <button id="pageInd" class="btn page-ind" title="ページを選んで移動" aria-label="ページを選んで移動">1/1</button>
+    </div>
+    <button id="fullBtn" class="btn icon" title="全画面" aria-label="全画面" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="ic-in" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path class="ic-out" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg></button>
+    <button id="menuBtn" class="btn icon" title="メニュー" aria-label="メニュー" aria-haspopup="true"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg></button>
   </header>
 
   <div id="menu" class="menu" hidden>
+    <div class="menu-head"><span id="docTitle" class="doc-title"></span><span id="verLabel" class="ver"></span></div>
     <label class="mi">新しい稿へ移す…<input id="newVersion" type="file" accept="application/pdf" hidden></label>
     <button class="mi" id="mQlist">Qリスト</button>
     <button class="mi" id="mBlank">ノートのページを足す…</button>
     <label class="mi">写真を入れる…<input id="addPhoto" type="file" accept="image/*" hidden></label>
     <label class="mi">ファイルを入れる（PDF・画像）…<input id="addFile" type="file" hidden></label>
+    <button class="mi" id="mSaveTo">保存先を決める…</button>
     <button class="mi" id="mExport">PDFに書き出す</button>
     <button class="mi" id="mBundle">台本ノート用ファイルで渡す</button>
     <button class="mi" id="mVersions">版の履歴</button>
     <button class="mi" id="mImport">PDF内の書き込みを取り込む</button>
     <label class="mi check"><input type="checkbox" id="penOnly" checked> 指では描かない（指はスクロール）</label>
     <button class="mi" id="mRename">名前を変える</button>
+    <button class="mi" id="mShareApp">このアプリを人に教える…</button>
   </div>
 
   <div class="stage">
     <div id="pages" class="pages"></div>
-    <div id="selGroup" class="selbar" hidden>
-      <button id="selCopy" class="btn">コピー</button>
-      <button id="selPaste" class="btn">貼り付け</button>
-      <button id="selDelete" class="btn">削除</button>
-    </div>
     <aside id="palette" class="palette" aria-label="いつも使う記号" hidden>
       <div class="pal-head">
         <button id="palAdd" class="btn">＋ 登録</button>
@@ -107,14 +110,6 @@
       </div>
       <div id="palItems" class="pal-items"></div>
     </aside>
-  </div>
-
-  <div class="pager">
-    <button id="ovBtn" class="btn">ページ一覧</button>
-    <button id="zoomOut" class="btn icon" aria-label="縮小">−</button>
-    <button id="zoomFit" class="btn">幅に合わせる</button>
-    <button id="zoomIn" class="btn icon" aria-label="拡大">＋</button>
-    <button id="pageInd" class="btn page-ind">1 / 1</button>
   </div>
 </section>
 
@@ -166,6 +161,15 @@
   <div class="player-head"><span id="playerTitle"></span><button id="playerClose" class="btn icon" aria-label="閉じる">×</button></div>
   <div id="playerBody"></div>
 </aside>
+
+<!-- 電卓 -->
+<aside id="calc" class="calc" aria-label="電卓" hidden>
+  <div id="calcHead" class="calc-head"><span>電卓</span><button id="calcClose" class="btn icon" aria-label="電卓を閉じる">×</button></div>
+  <div class="calc-view"><div id="calcExpr"></div><div class="calc-line"><button id="calcBack" aria-label="1文字消す">⌫</button><output id="calcMain">0</output></div></div>
+  <div id="calcKeys" class="calc-keys"></div>
+</aside>
+
+<div id="toast" class="toast" role="status" hidden></div>
 
 <!-- 太さ・色を変える小さな画面 -->
 <div id="pop" class="pop" hidden></div>

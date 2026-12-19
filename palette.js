@@ -1,7 +1,8 @@
 // いつも使う記号のパレット。手書きで登録し、右端からページへドラッグして置く
-// 記号: { id, w, h, lines:[[x0,y0,x1,y1,...]] }  いちばん長い辺を 1 とした大きさ
+// 記号: { id, w, h, lines:[[x0,y0,x1,y1,...]], lw:[線ごとの太さ] }  いちばん長い辺を 1 とした大きさ。lw がない古い記号は、ペンの太さで置く
 import * as db from './db.js';
 import { el, pathD } from './ink.js';
+import { cleanShape } from './shapes.js';
 
 const $ = id => document.getElementById(id);
 const BASE = 26; // 置いたときの長い辺（pt）
@@ -10,11 +11,14 @@ let list = [], editing = false, sizeI = 2, hooks = null;
 
 function symbolSvg(s, pad = 0.06) {
   const svg = el('svg', { viewBox: `${-pad} ${-pad} ${s.w + pad * 2} ${s.h + pad * 2}` });
-  for (const p of s.lines) svg.appendChild(el('path', { d: pathD(p, 4), fill: 'none', stroke: 'currentColor', 'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }));
+  s.lines.forEach((p, i) => svg.appendChild(el('path', {
+    d: pathD(p, 4), fill: 'none', stroke: 'currentColor', 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+    ...(s.lw ? { 'stroke-width': pad ? Math.max(0.04, s.lw[i]) : s.lw[i] } : { 'stroke-width': 3, 'vector-effect': 'non-scaling-stroke' }), // 一覧では、細い線も見えるように
+  })));
   return svg;
 }
 
-// hooks: { color(), pageScale(), drop(lines, clientX, clientY), ask, fixed: [{ label, title, w, h, drop(clientX, clientY, size) }] }
+// hooks: { color(), pageScale(), drop(lines, clientX, clientY, 線ごとの太さpt), ask, fixed: [{ label, title, w, h, drop(clientX, clientY, size), color（決まった色にするとき） }] }
 //   fixed はいつも先頭に出るもの（Q と映像）。w,h は置くときの大きさの目安（pt）
 export async function initPalette(h) {
   hooks = h;
@@ -27,9 +31,12 @@ export async function initPalette(h) {
   $('palDown').onclick = () => setSize(sizeI - 1);
   render();
 }
+function save(v) {
+  try { localStorage.setItem('daihon-pal', JSON.stringify({ ...JSON.parse(localStorage.getItem('daihon-pal') || '{}'), ...v })); } catch (e) { /* 使えない環境 */ }
+}
 function setSize(i) {
   sizeI = Math.max(0, Math.min(SIZES.length - 1, i));
-  try { localStorage.setItem('daihon-pal', JSON.stringify({ size: sizeI })); } catch (e) { /* 使えない環境 */ }
+  save({ size: sizeI });
   render();
 }
 export function recolorPalette() { if (hooks) $('palette').style.color = hooks.color(); }
@@ -45,12 +52,14 @@ function render() {
     const b = document.createElement('div');
     b.className = 'pal-cell pal-fixed';
     b.textContent = f.label; b.title = f.title;
+    if (f.boxed) { const i = document.createElement('i'); i.textContent = f.label; b.replaceChildren(i); b.classList.add('boxed'); }
+    if (f.color) b.style.color = f.color;
     b.addEventListener('pointerdown', e => {
       const size = SIZES[sizeI], k = hooks.pageScale(), ghost = document.createElement('div');
       ghost.className = 'pal-box';
       ghost.textContent = f.label;
       ghost.style.width = `${f.w(size) * k}px`; ghost.style.height = `${f.h(size) * k}px`; ghost.style.fontSize = `${Math.min(f.h(size) * 0.8, f.w(size) * 0.4) * k}px`;
-      startDrag(e, b, ghost, (x, y) => f.drop(x, y, size));
+      startDrag(e, b, ghost, (x, y) => f.drop(x, y, size), f.color);
     });
     box.appendChild(b);
   }
@@ -67,18 +76,18 @@ function render() {
       const size = BASE * SIZES[sizeI], k = hooks.pageScale(), ghost = symbolSvg(s, 0);
       ghost.style.width = `${Math.max(s.w, 0.02) * size * k}px`;
       ghost.style.height = `${Math.max(s.h, 0.02) * size * k}px`;
-      startDrag(e, b, ghost, (x, y) => hooks.drop(s.lines.map(p => p.map((v, i) => (v - (i % 2 ? s.h : s.w) / 2) * size)), x, y));
+      startDrag(e, b, ghost, (x, y) => hooks.drop(s.lines.map(p => p.map((v, i) => (v - (i % 2 ? s.h : s.w) / 2) * size)), x, y, s.lw?.map(v => v * size)));
     });
     box.appendChild(b);
   }
   recolorPalette();
 }
 
-function startDrag(e, cell, ghost, onDrop) {
+function startDrag(e, cell, ghost, onDrop, color = hooks.color()) {
   if (e.button) return;
   e.preventDefault();
   ghost.classList.add('pal-ghost');
-  ghost.style.color = hooks.color();
+  ghost.style.color = color;
   document.body.appendChild(ghost);
   const at = ev => { ghost.style.left = `${ev.clientX}px`; ghost.style.top = `${ev.clientY}px`; };
   at(e);
@@ -103,36 +112,55 @@ function startDrag(e, cell, ghost, onDrop) {
 // 登録画面：四角の中に手書きする
 async function openPad() {
   const pad = el('svg', { viewBox: '0 0 300 300', class: 'pad' });
-  const lines = [];
-  let cur = null;
+  const lines = [], ws = [];
+  let cur = null, w = 14; // w: 線の太さ（枠は 300 四方）
+  try { w = JSON.parse(localStorage.getItem('daihon-pal') || '{}').pad || 14; } catch (e) { /* 使えない環境 */ }
   const pos = e => { const r = pad.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * 300, (e.clientY - r.top) / r.height * 300]; };
   const draw = () => {
     pad.textContent = '';
-    for (const p of cur ? [...lines, cur.p] : lines) pad.appendChild(el('path', { d: pathD(p), fill: 'none', stroke: '#1b1b1b', 'stroke-width': 7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+    (cur ? [...lines, cur.p] : lines).forEach((p, i) => pad.appendChild(el('path', { d: pathD(p), fill: 'none', stroke: '#1b1b1b', 'stroke-width': ws[i] ?? w, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })));
   };
-  pad.addEventListener('pointerdown', e => { if (cur) return; e.preventDefault(); cur = { id: e.pointerId, p: pos(e) }; try { pad.setPointerCapture(e.pointerId); } catch (_) { /* 無視 */ } draw(); });
+  // 描いたまま止めるか、止めて強く押すと、まっすぐな線・円・四角に直す（ページに書くときと同じ）
+  const tidy = () => {
+    if (!cur?.moved || cur.done) return;
+    const wait = performance.now() - cur.still;
+    if (wait < (cur.press >= 0.8 ? 150 : 550)) return;
+    const r = cleanShape(cur.p);
+    if (r && !(r.kind === 'line' && wait < 550)) { cur.p = r.p; cur.done = true; draw(); } else if (wait >= 550) cur.still = Infinity;
+  };
+  pad.addEventListener('pointerdown', e => { if (cur) return; e.preventDefault(); cur = { id: e.pointerId, p: pos(e), x: e.clientX, y: e.clientY, still: performance.now(), press: e.pressure, timer: setInterval(tidy, 50) }; try { pad.setPointerCapture(e.pointerId); } catch (_) { /* 無視 */ } draw(); });
   pad.addEventListener('pointermove', e => {
-    if (cur?.id !== e.pointerId) return;
+    if (cur?.id !== e.pointerId || cur.done) return;
+    cur.press = e.pressure;
+    if (Math.hypot(e.clientX - cur.x, e.clientY - cur.y) > 5) { cur.x = e.clientX; cur.y = e.clientY; cur.still = performance.now(); cur.moved = true; }
     const evs = e.getCoalescedEvents?.() || [];
     for (const v of evs.length ? evs : [e]) cur.p.push(...pos(v));
     draw();
   });
-  const up = e => { if (cur?.id !== e.pointerId) return; lines.push(cur.p); cur = null; draw(); };
+  const up = e => { if (cur?.id !== e.pointerId) return; clearInterval(cur.timer); lines.push(cur.p); ws.push(w); cur = null; draw(); };
   pad.addEventListener('pointerup', up);
   pad.addEventListener('pointercancel', up);
   pad.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
   const back = document.createElement('button');
   back.className = 'btn'; back.textContent = '1画もどす';
-  back.onclick = () => { lines.pop(); draw(); };
+  back.onclick = () => { lines.pop(); ws.pop(); draw(); };
   const body = document.createElement('div');
   body.className = 'pad-wrap';
-  body.append(pad, back);
-  const ok = await hooks.ask('いつも使う記号や文字を、枠の中に書いてください。', [{ label: 'やめる', value: false }, { label: '登録する', value: true, primary: true }], { body });
+  const row = document.createElement('div'), r = document.createElement('input'), dot = document.createElement('i');
+  row.className = 'pop-row pad-width'; r.type = 'range'; r.min = 3; r.max = 60; r.value = w; r.setAttribute('aria-label', '線の太さ');
+  const size = () => { dot.style.setProperty('--s', `${w}px`); };
+  r.oninput = () => { w = +r.value; size(); };
+  size();
+  row.append('太さ', r, dot);
+  body.append(pad, row, back);
+  const ok = await hooks.ask('いつも使う記号や文字を、枠の中に書いてください。\n円・四角・直線は、描いたあとペンを離さずに止めると、きれいな形になります。', [{ label: 'やめる', value: false }, { label: '登録する', value: true, primary: true }], { body });
+  clearInterval(cur?.timer);
+  save({ pad: w });
   if (!ok || !lines.length) return;
   const xs = lines.flatMap(p => p.filter((_, i) => i % 2 === 0)), ys = lines.flatMap(p => p.filter((_, i) => i % 2));
-  const x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0;
-  const m = Math.max(w, h, 1);
-  list.push({ id: db.uid(), w: w / m, h: h / m, lines: lines.map(p => p.map((v, i) => +((v - (i % 2 ? y0 : x0)) / m).toFixed(4))) });
+  const x0 = Math.min(...xs), y0 = Math.min(...ys), sw = Math.max(...xs) - x0, h = Math.max(...ys) - y0;
+  const m = Math.max(sw, h, 1);
+  list.push({ id: db.uid(), w: sw / m, h: h / m, lines: lines.map(p => p.map((v, i) => +((v - (i % 2 ? y0 : x0)) / m).toFixed(4))), lw: ws.map(v => +(v / m).toFixed(4)) });
   await db.putSymbols(list);
   render();
 }

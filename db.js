@@ -86,6 +86,10 @@ export const putSymbols = list => tx('notes', 'readwrite', s => { s.put(list, SY
 
 // 読み取りで直した言葉と、その字の形（全部の台本で共通）
 const WORDS = '__words';
+// 保存ボタンの保存先フォルダ（フォルダを選べるブラウザだけ）
+const SAVEDIR = '__saveDir';
+export const getSaveDir = () => tx('notes', 'readonly', s => req(s.get(SAVEDIR)));
+export const putSaveDir = h => tx('notes', 'readwrite', s => { s.put(h, SAVEDIR); });
 export const getWords = async () => (await tx('notes', 'readonly', s => req(s.get(WORDS)))) || [];
 export const putWords = list => tx('notes', 'readwrite', s => { s.put(list, WORDS); });
 

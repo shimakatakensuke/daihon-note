@@ -2,10 +2,11 @@
 import { bbox } from './ink.js';
 
 export const isQ = it => it.t === 'n' && !!it.q;
+export const isAuto = it => it.t === 'n' && !!it.a; // 自動で 1, 2, 3 … と振る番号（Q とは別に数える）
 
-// ページの中の Q を、上から順（同じ高さなら左から）に並べる
-export function sortQ(list) {
-  const qs = list.filter(isQ).sort((a, b) => a.y - b.y || a.x - b.x), rows = [];
+// ページの中の Q（か番号）を、上から順（同じ高さなら左から）に並べる
+export function sortQ(list, is = isQ) {
+  const qs = list.filter(is).sort((a, b) => a.y - b.y || a.x - b.x), rows = [];
   for (const q of qs) {
     const r = rows.at(-1);
     if (r && q.y - r[0].y < Math.min(bbox(q).h, bbox(r[0]).h) * 0.5) r.push(q); else rows.push([q]);
@@ -13,15 +14,19 @@ export function sortQ(list) {
   return rows.flatMap(r => r.sort((a, b) => a.x - b.x));
 }
 
-// 全部のページを通して Q1, Q2, … と振り直す。番号が変わったページを返す
+// 全部のページを通して、Q1, Q2, … と 1, 2, … をそれぞれ振り直す。番号が変わったページを返す
 export function renumber(pages, order) {
   const changed = [];
-  let n = 0;
+  let n = 0, m = 0;
   for (const i of order) {
     let c = false;
     for (const q of sortQ(pages[i] || [])) {
       const v = `Q${++n}`;
       if (q.n !== v) { q.n = v; c = true; }
+    }
+    for (const a of sortQ(pages[i] || [], isAuto)) {
+      const v = String(++m);
+      if (a.n !== v) { a.n = v; c = true; }
     }
     if (c) changed.push(i);
   }

@@ -1,0 +1,114 @@
+// 電卓。開いたまま台本に書き込める小さな窓
+// 状態: { t: ['12', '+', '3%'], done: 「=」を押したあとか }
+const OPS = ['+', '−', '×', '÷'];
+const isOp = t => OPS.includes(t);
+const tidy = n => Number(n.toPrecision(12)); // 0.1+0.2 のような小さなずれを消す
+
+// 掛け算・割り算を先に計算する。「200+10%」は 200 の 10% を足す。割り切れない（0 で割る）ときは NaN
+export function evaluate(tokens) {
+  const t = isOp(tokens.at(-1)) ? tokens.slice(0, -1) : tokens;
+  const terms = [];
+  let sign = 1, cur = [];
+  for (const k of t) {
+    if (k === '+' || k === '−') { terms.push({ sign, f: cur }); sign = k === '+' ? 1 : -1; cur = []; } else cur.push(k);
+  }
+  terms.push({ sign, f: cur });
+  const num = s => (s.endsWith('%') ? parseFloat(s) / 100 : Number(s));
+  let sum = 0;
+  terms.forEach(({ sign: s, f }, n) => {
+    if (!f.length) return;
+    let v = num(f[0]);
+    if (n && f.length === 1 && f[0].endsWith('%')) v *= sum;
+    for (let i = 1; i < f.length; i += 2) v = f[i] === '×' ? v * num(f[i + 1]) : num(f[i + 1]) === 0 ? NaN : v / num(f[i + 1]);
+    sum = tidy(sum + s * v);
+  });
+  return Number.isFinite(sum) ? sum : NaN;
+}
+
+export function press(s, key) {
+  let t = [...s.t], last = t.at(-1);
+  if (key === 'C') return { t: [], done: false };
+  if (key === '=') return t.length > 0 ? { t: isOp(last) ? t.slice(0, -1) : t, done: true } : s;
+  if (s.done) { // 答えの続きから計算するか、新しく始める
+    const r = evaluate(t);
+    if (key === '⌫') return { t, done: false };
+    t = Number.isNaN(r) || /[\d.]/.test(key) ? [] : [String(r)];
+    last = t.at(-1);
+  }
+  const n = last != null && !isOp(last);
+  if (/^\d+$/.test(key)) {
+    if (!n) t.push(key === '00' ? '0' : key);
+    else if (!last.endsWith('%') && last.replace(/\D/g, '').length + key.length <= 15) t[t.length - 1] = /^-?0$/.test(last) ? last.replace('0', key === '00' ? '0' : key) : last + key;
+  } else if (key === '.') {
+    if (!n) t.push('0.'); else if (!/[.%e]/.test(last)) t[t.length - 1] = last + '.';
+  } else if (isOp(key)) {
+    if (n) t.push(key); else if (last) t[t.length - 1] = key; else t.push('0', key);
+  } else if (key === '±') {
+    if (n) t[t.length - 1] = last.startsWith('-') ? last.slice(1) : `-${last}`;
+  } else if (key === '%') {
+    if (n && !last.endsWith('%')) t[t.length - 1] = `${last}%`;
+  } else if (key === '⌫' && last) {
+    const v = isOp(last) ? '' : last.slice(0, -1);
+    if (v && v !== '-') t[t.length - 1] = v; else t.pop();
+  }
+  return { t, done: false };
+}
+
+export function show(n) {
+  if (Number.isNaN(n)) return '計算できません';
+  const a = Math.abs(n);
+  return a && (a >= 1e15 || a < 1e-8) ? n.toExponential(6) : n.toLocaleString('en-US', { maximumFractionDigits: 10 });
+}
+const showToken = k => (isOp(k) ? ` ${k} ` : k.includes('e') ? k : k.replace(/^(-?)(\d+)/, (_, m, d) => m + d.replace(/\B(?=(\d{3})+$)/g, ',')));
+export const expr = t => t.map(showToken).join('');
+
+const KEYS = ['C', '±', '%', '÷', '7', '8', '9', '×', '4', '5', '6', '−', '1', '2', '3', '+', '0', '00', '.', '='];
+const NAMES = { C: '全部消す', '±': 'プラスマイナス', '%': 'パーセント', '÷': '割る', '×': '掛ける', '−': '引く', '+': '足す', '.': '小数点', '=': '計算する' };
+const $ = id => document.getElementById(id);
+let state = { t: [], done: false };
+
+function draw() {
+  const { t, done } = state, r = t.length ? evaluate(t) : 0;
+  $('calcExpr').textContent = done ? `${expr(t)} =` : t.length > 2 && !isOp(t.at(-1)) ? `= ${show(r)}` : ''; // 打っている間は、途中の答えを小さく出す
+  const main = done ? show(r) : expr(t) || '0';
+  $('calcMain').textContent = main;
+  $('calcMain').style.fontSize = `${Math.max(15, Math.min(34, 400 / Math.max(1, main.length)))}px`;
+}
+
+export function initCalc(top) {
+  const box = $('calc'), head = $('calcHead');
+  const on = v => { box.hidden = !v; $('calcBtn').classList.toggle('on', v); };
+  for (const k of KEYS) {
+    const b = document.createElement('button');
+    b.className = 'calc-key' + (k === '=' ? ' eq' : isOp(k) ? ' op' : /[\d.]/.test(k) ? '' : ' fn');
+    b.textContent = k;
+    if (NAMES[k]) b.setAttribute('aria-label', NAMES[k]);
+    b.onclick = () => { state = press(state, k); draw(); };
+    $('calcKeys').appendChild(b);
+  }
+  $('calcBack').onclick = () => { state = press(state, '⌫'); draw(); };
+  const place = (x, y) => {
+    box.style.left = `${Math.max(4, Math.min(innerWidth - box.offsetWidth - 4, x))}px`;
+    box.style.top = `${Math.max(top(), Math.min(innerHeight - box.offsetHeight - 4, y))}px`;
+  };
+  let moved = false;
+  $('calcBtn').onclick = () => {
+    on(box.hidden);
+    if (box.hidden) return;
+    if (moved) place(box.offsetLeft, box.offsetTop); else place(innerWidth - box.offsetWidth - 150, top() + 8); // はじめは右上（記号の列の左）
+    draw();
+  };
+  $('calcClose').onclick = () => on(false);
+  head.addEventListener('pointerdown', e => {
+    if (e.target.closest('button')) return;
+    e.preventDefault();
+    const dx = e.clientX - box.offsetLeft, dy = e.clientY - box.offsetTop;
+    try { head.setPointerCapture(e.pointerId); } catch (_) { /* 無視 */ }
+    const move = v => { if (v.pointerId === e.pointerId) { moved = true; place(v.clientX - dx, v.clientY - dy); } };
+    const end = v => { if (v.pointerId !== e.pointerId) return; head.removeEventListener('pointermove', move); for (const n of ['pointerup', 'pointercancel']) head.removeEventListener(n, end); };
+    head.addEventListener('pointermove', move);
+    for (const n of ['pointerup', 'pointercancel']) head.addEventListener(n, end);
+  });
+  window.addEventListener('resize', () => { if (!box.hidden) place(box.offsetLeft, box.offsetTop); });
+  return { close: () => on(false) };
+}

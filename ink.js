@@ -4,14 +4,14 @@
 //  番号スタンプ : {t:'n', id, x, y, n, c, s}      x,y は中心
 //  文字         : {t:'x', id, x, y, v, c, s}      x,y は左上、s は文字サイズ
 //  画像         : {t:'i', id, x, y, w, h, src}    写真・取り込んだ書き込み（PNG か JPEG）。ph: 写真や映像、u: リンク
-//  f: 取り込んだ動画・音の番号（中身は db.js の media）、ft: 'v' 動画 / 'a' 音、fn: ファイル名
+//  f: 取り込んだ動画・音の番号（中身は db.js の media）、ft: 'v' 動画 / 'a' 音、fn: ファイル名、ta・tb: 音の始まりと終わり（秒）
 //  番号に q があるものは Q（きっかけ）。番号は自動で振り直す。m: 読み取った言葉、ms: 読み取ったときの書き込みの目印（edit は手で直したもの）
+//  a があるものは自動の番号。上から 1, 2, 3 … と振り直す
 //  g があるものは、同じ g のもの同士をひとまとまりで選ぶ（記号パレットから置いたもの）
 
 export const NS = 'http://www.w3.org/2000/svg';
 export const PEN_W = [1.1, 2, 3.6];
 export const HL_W = [7, 11, 17];
-export const NUM_S = [14, 18, 24];
 export const TEXT_S = [11, 14, 19];
 
 export function pathD(p, digits = 2) {
@@ -206,7 +206,7 @@ export function itemSvg(it) {
   if (it.f && it.ft === 'a') {
     // 音：左の丸を押すと再生・停止。札のほかの所は、ペンで動かすときに持つ
     const { f, ...pic } = it, o = el('g', {}), b = el('g', { class: 'media-open' }), r = it.h * 0.36, cx = it.x + it.h / 2, cy = it.y + it.h / 2;
-    b.dataset.f = f;
+    b.dataset.m = it.id;
     o.appendChild(itemSvg(pic));
     b.append(el('rect', { x: it.x, y: it.y, width: it.h, height: it.h, fill: 'transparent' }), el('circle', { class: 'ring', cx, cy, r, fill: '#2f7cf6' }),
       el('path', { class: 'ic-play', d: `M${cx - r * 0.3} ${cy - r * 0.5}L${cx + r * 0.55} ${cy}L${cx - r * 0.3} ${cy + r * 0.5}Z`, fill: '#fff' }),

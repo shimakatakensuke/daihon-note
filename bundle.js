@@ -49,7 +49,7 @@ function cleanItem(it, media) {
   if (it.t === 'i') {
     if (![it.x, it.y].every(num) || !pos(it.w) || !pos(it.h)) return null;
     if (typeof it.src !== 'string' || !/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(it.src)) return null;
-    return { t: 'i', id, x: it.x, y: it.y, w: it.w, h: it.h, src: it.src, ...(it.ph ? { ph: 1 } : {}), ...(typeof it.u === 'string' && it.u.length < 4000 && toUrl(it.u) ? { u: toUrl(it.u) } : {}), ...(media.has(it.f) ? { f: media.get(it.f).id, ft: media.get(it.f).type.startsWith('audio') ? 'a' : 'v', fn: media.get(it.f).name } : {}), ...g };
+    return { t: 'i', id, x: it.x, y: it.y, w: it.w, h: it.h, src: it.src, ...(it.ph ? { ph: 1 } : {}), ...(typeof it.u === 'string' && it.u.length < 4000 && toUrl(it.u) ? { u: toUrl(it.u) } : {}), ...(media.has(it.f) ? { f: media.get(it.f).id, ft: media.get(it.f).type.startsWith('audio') ? 'a' : 'v', fn: media.get(it.f).name, ...(pos(it.ta) ? { ta: it.ta } : {}), ...(pos(it.tb) ? { tb: it.tb } : {}) } : {}), ...g };
   }
   const c = /^#[0-9a-f]{6}$/i.test(it.c) ? it.c : '#1b1b1b';
   if (it.t === 's') {
@@ -57,7 +57,7 @@ function cleanItem(it, media) {
     return { t: 's', id, k: it.k === 'hl' ? 'hl' : 'pen', c, w: it.w, p: it.p, ...g };
   }
   if (![it.x, it.y].every(num) || !pos(it.s)) return null;
-  if (it.t === 'n') return { t: 'n', id, x: it.x, y: it.y, n: str(it.n, 100), c, s: it.s, ...(it.q ? { q: 1, m: str(it.m, 1000), ms: str(it.ms, 60) } : {}), ...g };
+  if (it.t === 'n') return { t: 'n', id, x: it.x, y: it.y, n: str(it.n, 100), c, s: it.s, ...(it.q ? { q: 1, m: str(it.m, 1000), ms: str(it.ms, 60) } : it.a ? { a: 1 } : {}), ...g };
   if (it.t === 'x') return { t: 'x', id, x: it.x, y: it.y, v: str(it.v, 20000), c, s: it.s, ...g };
   return null;
 }
