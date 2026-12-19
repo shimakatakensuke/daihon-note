@@ -21,7 +21,7 @@ export async function packDoc(doc, vids) {
     versions.push({ label: v.label, date: v.date, hide: !!v.hide, from: from < 0 ? null : from, notes: await db.getNotes(v.vid), pdfLen: pdf.byteLength });
   }
   const current = Math.max(0, vs.findIndex(v => v.vid === doc.current));
-  const head = new TextEncoder().encode(JSON.stringify({ name: doc.name, current, versions }));
+  const head = new TextEncoder().encode(JSON.stringify({ name: doc.name, kind: doc.kind, paper: doc.paper, current, versions }));
   const len = new Uint8Array(4);
   new DataView(len.buffer).setUint32(0, head.length, true);
   return new Blob([MAGIC, len, head, ...pdfs], { type: 'application/octet-stream' });
@@ -105,5 +105,6 @@ export async function unpackDoc(file, countPages) {
   const now = Date.now();
   const cur = parts[head.current] || parts[parts.length - 1];
   const doc = { id: db.uid(), name: str(head.name, 200) || '台本', created: now, updated: now, current: cur.ver.vid, versions: parts.map(p => p.ver) };
+  if (head.kind === 'note') { doc.kind = 'note'; if (['plain', 'ruled', 'grid'].includes(head.paper)) doc.paper = head.paper; }
   return { doc, pdf: cur.pdf, dropped };
 }

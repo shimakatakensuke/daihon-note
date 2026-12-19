@@ -111,6 +111,38 @@ function segDist(px, py, ax, ay, bx, by) {
   return Math.sqrt(dx * dx + dy * dy);
 }
 
+// 消しゴムを (ax,ay)→(bx,by) と動かしたとき、線 it に残る部分。触れていなければ null、全部消えたら []
+export function eraseStroke(it, ax, ay, bx, by, r) {
+  const b = bbox(it);
+  if (Math.max(ax, bx) < b.x - r || Math.min(ax, bx) > b.x + b.w + r || Math.max(ay, by) < b.y - r || Math.min(ay, by) > b.y + b.h + r) return null;
+  const p = it.p, rr = r + (it.k === 'hl' ? it.w / 4 : it.w / 2);
+  const gone = (x, y) => segDist(x, y, ax, ay, bx, by) <= rr;
+  const out = [];
+  let cut = gone(p[0], p[1]), any = cut;
+  let cur = cut ? null : [p[0], p[1]];
+  for (let i = 0; i < p.length - 2; i += 2) {
+    const x0 = p[i], y0 = p[i + 1], x1 = p[i + 2], y1 = p[i + 3];
+    const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 0.5)); // 0.5pt ごとに調べる
+    let lx = x0, ly = y0;
+    for (let k = 1; k <= n; k++) {
+      const x = k === n ? x1 : x0 + (x1 - x0) * k / n, y = k === n ? y1 : y0 + (y1 - y0) * k / n;
+      const now = gone(x, y);
+      if (now && !cut) { cur.push(+lx.toFixed(2), +ly.toFixed(2)); out.push(cur); cur = null; any = true; }
+      else if (!now && cut) cur = [+x.toFixed(2), +y.toFixed(2)];
+      cut = now; lx = x; ly = y;
+    }
+    if (cur && !cut) cur.push(x1, y1);
+  }
+  if (!any) return null;
+  if (cur) out.push(cur);
+  // 点のようなかけらは残さない
+  return out.filter(q => {
+    let len = 0;
+    for (let i = 2; i < q.length; i += 2) len += Math.hypot(q[i] - q[i - 2], q[i + 1] - q[i - 1]);
+    return len > 1;
+  });
+}
+
 export function hit(it, x, y, r) {
   if (it.t === 's') {
     const b = bbox(it);

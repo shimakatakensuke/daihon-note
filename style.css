@@ -100,6 +100,7 @@ button, input, label { font: inherit; color: inherit; }
 .pages.draw-all { touch-action: none; }
 .pages-inner { margin: 0 auto; display: flex; flex-direction: column; align-items: center; gap: 14px; transform-origin: 0 0; }
 .page { position: relative; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.35); flex: none; }
+.add-page { flex: none; width: min(420px, 90%); min-height: 64px; margin: 6px 0 90px; border: 2px dashed rgba(255,255,255,.55); border-radius: 12px; background: transparent; color: #fff; font-size: 17px; cursor: pointer; }
 .page canvas.pdf { position: absolute; inset: 0; width: 100%; height: 100%; }
 .page svg.ink { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .page .pno { position: absolute; left: -2px; top: -2px; transform: translateY(-100%); font-size: 12px; color: #dfe3ea; }
@@ -122,6 +123,7 @@ svg.ink .warn-box { fill: none; stroke: var(--warn); stroke-width: 2; stroke-das
 }
 .page-ind { min-width: 92px; font-variant-numeric: tabular-nums; }
 
+svg.ink .eraser-ring { fill: rgba(255,255,255,.35); stroke: #555; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 svg.ink .sel-handle { fill: #fff; stroke: #2f7cf6; stroke-width: 3; vector-effect: non-scaling-stroke; }
 
 /* 選択の操作（ページがずれないよう、浮かせて置く） */
@@ -196,3 +198,16 @@ svg.ink .sel-handle { fill: #fff; stroke: #2f7cf6; stroke-width: 3; vector-effec
   .tool { padding: 0 8px; }
 }
 @media (prefers-reduced-motion: reduce) { .prog i { transition: none; } }
+
+/* 題名が長くても、道具の列を1段に収める */
+#docTitle, #verLabel { max-width: 76px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar.tools .tool { padding-left: 7px; padding-right: 7px; }
+.bar.tools { column-gap: 6px; }
+
+/* ノートの紙を選ぶ */
+.papers { display: flex; gap: 10px; margin-bottom: 16px; }
+.paper { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px; border: 2px solid transparent; border-radius: 10px; background: var(--bar2); color: var(--ink); font-size: 15px; cursor: pointer; }
+.paper.on { border-color: var(--accent); }
+.paper i { width: 64px; height: 64px; border-radius: 3px; background: #fff; }
+.paper i.ruled { background: repeating-linear-gradient(#fff 0 11px, #8fa9c8 11px 12px); }
+.paper i.grid { background: repeating-linear-gradient(transparent 0 11px, #8fa9c8 11px 12px), repeating-linear-gradient(90deg, #fff 0 11px, #8fa9c8 11px 12px); }

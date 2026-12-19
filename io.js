@@ -301,6 +301,23 @@ export async function exportPdf(buf, notes, stripOld, onProg, editable = false) 
   return doc.save();
 }
 
+// 何も書いていない1ページの PDF を作る。paper: plain 無地 / ruled 罫線（7mm）/ grid 方眼（5mm）
+export async function blankPdf(w, h, paper = 'plain') {
+  const L = await pdflib();
+  const d = await L.PDFDocument.create();
+  const p = d.addPage([w, h]), mm = 72 / 25.4;
+  const line = (x0, y0, x1, y1, t = 0.5) => p.drawLine({ start: { x: x0, y: y0 }, end: { x: x1, y: y1 }, thickness: t, color: L.rgb(0.68, 0.76, 0.86) });
+  if (paper === 'ruled') {
+    for (let y = h - 20 * mm; y > 10 * mm; y -= 7 * mm) line(10 * mm, y, w - 10 * mm, y);
+  } else if (paper === 'grid') {
+    // 端の余りが左右・上下で同じになるよう、真ん中に寄せる
+    const s = 5 * mm, nx = Math.floor((w + 0.1) / s), ny = Math.floor((h + 0.1) / s), x0 = (w - nx * s) / 2, y0 = (h - ny * s) / 2;
+    for (let k = 0; k <= nx; k++) line(x0 + k * s, 0, x0 + k * s, h, 0.4);
+    for (let k = 0; k <= ny; k++) line(0, y0 + k * s, w, y0 + k * s, 0.4);
+  }
+  return toBuffer(await d.save());
+}
+
 // 1ページを取り除いた PDF を作る（中身もファイルに残さない）
 export async function removePage(buf, idx) {
   const L = await pdflib();

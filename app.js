@@ -1,7 +1,7 @@
 import * as db from './db.js';
 import { openPdf, renderPage } from './lib.js';
 import * as ink from './ink.js';
-import { readPageAnnots, countAnnots, exportPdf, appendPages, removePage } from './io.js';
+import { readPageAnnots, countAnnots, exportPdf, appendPages, removePage, blankPdf } from './io.js';
 import * as mig from './migrate.js';
 import { isBundle, packDoc, unpackDoc } from './bundle.js';
 import { cleanShape } from './shapes.js';
@@ -79,11 +79,11 @@ async function renderHome() {
       <div class="acts"><button class="btn" data-a="open">開く</button><button class="btn" data-a="rename">名前</button><div class="spacer"></div><button class="btn" data-a="del">削除</button></div>`;
     if (d.thumb) li.querySelector('.thumb').style.backgroundImage = `url(${d.thumb})`;
     li.querySelector('.name').textContent = d.name;
-    li.querySelector('.sub').textContent = `${v?.label || ''}・${d.versions.length}版・${fmtDate(d.updated)}`;
+    li.querySelector('.sub').textContent = d.kind === 'note' ? `ノート・${v?.pages || 1}ページ・${fmtDate(d.updated)}` : `${v?.label || ''}・${d.versions.length}版・${fmtDate(d.updated)}`;
     li.querySelector('.thumb').onclick = () => openDoc(d.id);
     li.querySelector('[data-a=open]').onclick = () => openDoc(d.id);
     li.querySelector('[data-a=rename]').onclick = async () => {
-      const n = await ask('台本の名前', [{ label: 'やめる', value: null }, { label: '変える', value: '__input', primary: true }], { input: d.name });
+      const n = await ask('名前', [{ label: 'やめる', value: null }, { label: '変える', value: '__input', primary: true }], { input: d.name });
       if (n && n.trim()) { d.name = n.trim(); await db.putDoc(d); renderHome(); }
     };
     li.querySelector('[data-a=del]').onclick = async () => {
@@ -154,6 +154,51 @@ $('openPdf').onchange = async e => {
   }
 };
 
+// 白いノート（A4）。中身は白紙の PDF なので、台本と同じ道具がそのまま使える
+const A4 = { v: [595.28, 841.89], h: [841.89, 595.28] };
+const PAPERS = [['plain', '無地'], ['ruled', '罫線'], ['grid', '方眼']];
+// 紙の種類と向きを選ぶ。やめたら null
+async function askPaper(msg, paper) {
+  const body = document.createElement('div');
+  body.className = 'papers';
+  for (const [v, label] of PAPERS) {
+    const b = document.createElement('button');
+    b.className = 'paper' + (v === paper ? ' on' : '');
+    b.innerHTML = `<i class="${v}"></i>${label}`;
+    b.onclick = () => { paper = v; for (const c of body.children) c.classList.toggle('on', c === b); };
+    body.appendChild(b);
+  }
+  const dir = await ask(msg, [{ label: 'やめる', value: null }, { label: 'A4 横', value: 'h', primary: true }, { label: 'A4 縦', value: 'v', primary: true }], { body });
+  return dir && { size: A4[dir], paper };
+}
+$('newNote').onclick = async () => {
+  const pick = await askPaper('新しいノートを作ります。紙を選んで、向きを押してください。\nページはあとから足せます。紙や向きを混ぜることもできます。', 'plain');
+  if (!pick) return;
+  try {
+    busy('ノートを作っています…', 0.3);
+    const buf = await blankPdf(...pick.size, pick.paper), vid = db.uid(), now = Date.now(), d = new Date(now);
+    const name = `ノート ${d.getMonth() + 1}/${d.getDate()}`;
+    const doc = { id: db.uid(), name, kind: 'note', paper: pick.paper, created: now, updated: now, current: vid, versions: [{ vid, label: 'ノート', date: now, pages: 1, hide: false }] };
+    await db.putPdfNotes(vid, buf, { pages: {}, extra: [], ins: [0], order: [0] });
+    await db.putDoc(doc);
+    busy(false);
+    await openDoc(doc.id);
+  } catch (err) {
+    busy(false);
+    console.error(err);
+    say('ノートを作れませんでした。\n' + (err?.message || err));
+  }
+};
+// ノートの一覧の絵は、書いたものを入れて作る（白紙だけでは見分けがつかない）
+async function noteThumb() {
+  const i = st.notes.order[0], s = st.sizes[i], k = 360 / s.w;
+  const c = await renderPage(await st.pdf.getPage(i + 1), document.createElement('canvas'), k, true);
+  await ink.drawCanvas(c.getContext('2d'), st.notes.pages[i] || [], k);
+  const url = c.toDataURL('image/jpeg', 0.7);
+  c.width = c.height = 0;
+  return url;
+}
+
 // 台本ノート用ファイルを、新しい台本として開く
 async function openBundle(f) {
   busy('台本を読み込んでいます…', 0.3);
@@ -178,7 +223,7 @@ const renderQ = new Set();
 let rendering = false;
 
 async function openDoc(id, vid, focus) {
-  busy('台本を開いています…', 0.2);
+  busy('開いています…', 0.2);
   try {
     const doc = await db.getDoc(id);
     if (vid) doc.current = vid;
@@ -199,7 +244,9 @@ async function openDoc(id, vid, focus) {
     if (vid) await db.putDoc(doc);
     busy(false);
     $('docTitle').textContent = doc.name;
-    $('verLabel').textContent = ver.label;
+    const note = doc.kind === 'note';
+    $('verLabel').textContent = note ? '' : ver.label;
+    $('newVersion').parentElement.hidden = $('mVersions').hidden = note; // 稿の移行はノートでは使わない
     show('viewer');
     buildPages();
     updateToolbar();
@@ -224,6 +271,8 @@ function applyOrder() {
     st.inner.appendChild(st.pageEls[i]);
     st.pageEls[i].querySelector('.pno').textContent = `p.${k + 1}`;
   });
+  const add = st.inner.querySelector('.add-page');
+  if (add) st.inner.appendChild(add); // いつも最後に置く
 }
 
 function baseWidth() {
@@ -238,6 +287,13 @@ function buildPages() {
   inner.className = 'pages-inner';
   wrap.appendChild(inner);
   st.inner = inner;
+  if (st.doc.kind === 'note') {
+    const add = document.createElement('button');
+    add.className = 'add-page';
+    add.textContent = '＋ ページを足す';
+    add.onclick = () => { const last = st.notes.order.at(-1), s = st.sizes[last]; addBlank([s.w, s.h], st.doc.paper, last); };
+    inner.appendChild(add);
+  }
   st.pageEls = st.sizes.map((s, i) => {
     const p = document.createElement('div');
     p.className = 'page' + (st.notes.extra?.includes(i) ? ' extra' : '');
@@ -661,6 +717,7 @@ function endGesture(e, cancel) {
     if (!cancel) { items(i).push(g.item); commit(i, g.before); }
     drawPage(i);
   } else if (g.tool === 'eraser') {
+    g.ring?.remove();
     if (g.erased) commit(i, g.before);
   } else if (g.mode === 'move' || g.mode === 'scale') {
     if (g.moved && !cancel) {
@@ -691,15 +748,33 @@ function endGesture(e, cancel) {
 wrapEl.addEventListener('pointerup', e => endGesture(e, false));
 wrapEl.addEventListener('pointercancel', e => endGesture(e, true));
 
+// 線は、こすった部分だけ消す。番号と文字は触れたら1つずつ消す
+const ERASER = [6, 12, 24]; // 画面上の半径（太さのボタンで選ぶ）
 function eraseAt(i, x, y, scale) {
-  const r = 7 / scale;
-  const list = items(i);
-  const keep = list.filter(it => !ink.hit(it, x, y, r));
-  if (keep.length !== list.length) {
+  const r = ERASER[st.wi] / scale;
+  const ax = g.x ?? g.x0, ay = g.y ?? g.y0; // 速く動かしても飛び越えないよう、前の位置からつなぐ
+  let changed = false;
+  const keep = [];
+  for (const it of items(i)) {
+    if (it.t === 's') {
+      const rest = ink.eraseStroke(it, ax, ay, x, y, r);
+      if (!rest) { keep.push(it); continue; }
+      changed = true;
+      for (const p of rest) keep.push({ ...it, id: db.uid(), p });
+    } else if (it.t === 'i' && Math.min(it.w, it.h) > 60) {
+      keep.push(it); // 写真の上の線をこすっても、写真は消さない（写真は「選択」から削除）
+    } else if (ink.hit(it, x, y, r)) changed = true;
+    else keep.push(it);
+  }
+  if (changed) {
     st.notes.pages[i] = keep;
     g.erased = true;
     drawPage(i);
   }
+  // 消しゴムの大きさを見せる
+  g.ring ||= ink.el('circle', { class: 'eraser-ring' });
+  g.ring.setAttribute('cx', x); g.ring.setAttribute('cy', y); g.ring.setAttribute('r', r);
+  st.pageEls[i].querySelector('svg.ink').appendChild(g.ring);
 }
 
 // iPad：Apple Pencil で触ったときはスクロールさせない。指2本はピンチで拡大縮小
@@ -712,7 +787,7 @@ wrapEl.addEventListener('touchstart', e => {
     e.preventDefault();
     return;
   }
-  if (st.tool === 'hand') return;
+  if (st.tool === 'hand' || e.target.closest?.('.add-page')) return;
   const stylus = [...e.touches].some(t => t.touchType === 'stylus');
   if (stylus || !st.penOnly) e.preventDefault();
 }, { passive: false });
@@ -726,7 +801,7 @@ wrapEl.addEventListener('touchmove', e => {
     e.preventDefault();
     return;
   }
-  if (st.tool === 'hand') return;
+  if (st.tool === 'hand' || e.target.closest?.('.add-page')) return;
   const stylus = [...e.touches].some(t => t.touchType === 'stylus');
   if (stylus || !st.penOnly) e.preventDefault();
 }, { passive: false });
@@ -788,10 +863,13 @@ function closeTextEdit() {
 // ---------------- メニュー ----------------
 $('menuBtn').onclick = e => { e.stopPropagation(); $('menu').hidden = !$('menu').hidden; };
 document.addEventListener('pointerdown', e => { if (!$('menu').hidden && !e.target.closest('#menu, #menuBtn')) $('menu').hidden = true; });
-$('back').onclick = async () => { closeTextEdit(); await saveNow(); st.doc = null; st.pdf?.destroy?.(); st.pdf = null; io?.disconnect(); $('pages').textContent = ''; renderHome(); };
+$('back').onclick = async () => {
+  closeTextEdit();
+  if (st.doc?.kind === 'note') { try { st.doc.thumb = await noteThumb(); } catch (e) { console.error(e); } }
+  await saveNow(); st.doc = null; st.pdf?.destroy?.(); st.pdf = null; io?.disconnect(); $('pages').textContent = ''; renderHome(); };
 $('mRename').onclick = async () => {
   $('menu').hidden = true;
-  const n = await ask('台本の名前', [{ label: 'やめる', value: null }, { label: '変える', value: '__input', primary: true }], { input: st.doc.name });
+  const n = await ask('名前', [{ label: 'やめる', value: null }, { label: '変える', value: '__input', primary: true }], { input: st.doc.name });
   if (n && n.trim()) { st.doc.name = n.trim(); $('docTitle').textContent = st.doc.name; await db.putDoc(st.doc); }
 };
 
@@ -1191,9 +1269,14 @@ async function insertPdf(file) {
   const ok = await ask(`「${file.name}」の ${n} ページを、今のページ（p.${posOf(at) + 1}）の後ろに入れます。\n順番は「ページ一覧」で変えられます。`, [{ label: 'やめる', value: false }, { label: '入れる', value: true, primary: true }]);
   if (!ok) { pdf.destroy(); return; }
   busy('ページを入れています…', 0);
-  await saveNow();
-  const base = st.sizes.length, added = await importNotes(pdf, p => busy(null, p * 0.6));
+  const added = await importNotes(pdf, p => busy(null, p * 0.6));
   pdf.destroy();
+  await insertPages(add, n, added, at);
+}
+// PDF の n ページを、at ページの後ろに入れる
+async function insertPages(add, n, added, at) {
+  await saveNow();
+  const base = st.sizes.length, { undo, redo, zoom } = st;
   const idxs = Array.from({ length: n }, (_, k) => k);
   const buf = await appendPages(st.buf, add, idxs, true);
   const notes = { ...st.notes, pages: { ...st.notes.pages }, ins: [...st.notes.ins, ...idxs.map(k => base + k)], order: [...st.notes.order] };
@@ -1203,7 +1286,34 @@ async function insertPdf(file) {
   st.ver.pages = base + n;
   await db.putDoc(st.doc);
   await openDoc(st.doc.id, null, base);
+  // 前からあるページの番号は変わらないので、「元に戻す」は続けて使える
+  Object.assign(st, { undo, redo });
+  updateUndo();
+  if (st.zoom !== zoom) { setZoom(zoom); scrollToPage(base); }
 }
+let adding = false;
+async function addBlank(size, paper, at) {
+  if (adding) return; // 続けて押しても1ページずつ
+  adding = true;
+  closeTextEdit();
+  try {
+    busy('ページを足しています…', 0.4);
+    await insertPages(await blankPdf(...size, paper), 1, {}, at);
+  } catch (err) {
+    busy(false);
+    console.error(err);
+    say('ページを足せませんでした。\n' + (err?.message || err));
+  }
+  adding = false;
+}
+$('mBlank').onclick = async () => {
+  $('menu').hidden = true;
+  const at = currentPage();
+  const pick = await askPaper(`今のページ（p.${posOf(at) + 1}）の後ろに、ページを足します。紙を選んで、向きを押してください。`, st.doc.paper || 'plain');
+  if (!pick) return;
+  if (st.doc.kind === 'note') st.doc.paper = pick.paper; // 次に「＋ ページを足す」を押したときも同じ紙にする
+  await addBlank(pick.size, pick.paper, at);
+};
 async function addFile(f) {
   $('menu').hidden = true;
   if (!f) return;
@@ -1227,7 +1337,7 @@ function showOverview(current = currentPage()) {
   show('overview');
   openOverview({
     order: st.notes.order, current, size: i => st.sizes[i],
-    badge: i => [st.notes.ins.includes(i) && '入れたページ', st.notes.extra?.includes(i) && '移す先なし'].filter(Boolean).join('・'),
+    badge: i => [st.doc.kind !== 'note' && st.notes.ins.includes(i) && '入れたページ', st.notes.extra?.includes(i) && '移す先なし'].filter(Boolean).join('・'),
     async fill(i, box) {
       const pdf = st.pdf;
       if (!st.thumbs.has(i)) {
@@ -1246,11 +1356,11 @@ function showOverview(current = currentPage()) {
       ink.drawSvg(svg, st.notes.pages[i] || []);
       box.replaceChildren(img, svg);
     },
-    canRemove: i => st.notes.ins.includes(i),
+    canRemove: i => st.notes.ins.includes(i) && st.sizes.length > 1,
     onOrder(order) { st.notes.order = order; scheduleSave(); },
     onOpen: hideOverview,
     async onRemove(i) {
-      const ok = await ask(`あとから入れたページ（p.${posOf(i) + 1}）を外します。このページの書き込みも消え、元に戻せません。`, [{ label: 'やめる', value: false }, { label: '外す', value: true, primary: true }]);
+      const ok = await ask(`このページ（p.${posOf(i) + 1}）を外します。書き込みも消え、元に戻せません。`, [{ label: 'やめる', value: false }, { label: '外す', value: true, primary: true }]);
       if (!ok) return;
       try {
         busy('ページを外しています…', 0.4);
