@@ -89,7 +89,7 @@ function render() {
   recolorPalette();
 }
 
-function startDrag(e, cell, ghost, onDrop, color = hooks.color()) {
+export function startDrag(e, cell, ghost, onDrop, color = hooks.color()) {
   if (e.button) return;
   e.preventDefault();
   ghost.classList.add('pal-ghost');

@@ -1,4 +1,4 @@
-// 電卓。開いたまま台本に書き込める小さな窓
+// 電卓。開いたまま台本に書き込める小さな窓（窓を開く・動かす部分は、カレンダーと共通）
 // 状態: { t: ['12', '+', '3%'], done: 「=」を押したあとか }
 const OPS = ['+', '−', '×', '÷'];
 const isOp = t => OPS.includes(t);
@@ -75,30 +75,21 @@ function draw() {
   $('calcMain').style.fontSize = `${Math.max(15, Math.min(34, 400 / Math.max(1, main.length)))}px`;
 }
 
-export function initCalc(top) {
-  const box = $('calc'), head = $('calcHead');
-  const on = v => { box.hidden = !v; $('calcBtn').classList.toggle('on', v); };
-  for (const k of KEYS) {
-    const b = document.createElement('button');
-    b.className = 'calc-key' + (k === '=' ? ' eq' : isOp(k) ? ' op' : /[\d.]/.test(k) ? '' : ' fn');
-    b.textContent = k;
-    if (NAMES[k]) b.setAttribute('aria-label', NAMES[k]);
-    b.onclick = () => { state = press(state, k); draw(); };
-    $('calcKeys').appendChild(b);
-  }
-  $('calcBack').onclick = () => { state = press(state, '⌫'); draw(); };
+// 上の部分をつかんで動かせる小さな窓。left(): はじめに開く横の位置
+export function floatWin({ box, head, btn, close, top, left, onOpen }) {
+  const on = v => { box.hidden = !v; btn.classList.toggle('on', v); };
   const place = (x, y) => {
     box.style.left = `${Math.max(4, Math.min(innerWidth - box.offsetWidth - 4, x))}px`;
     box.style.top = `${Math.max(top(), Math.min(innerHeight - box.offsetHeight - 4, y))}px`;
   };
   let moved = false;
-  $('calcBtn').onclick = () => {
+  btn.onclick = () => {
     on(box.hidden);
     if (box.hidden) return;
-    if (moved) place(box.offsetLeft, box.offsetTop); else place(innerWidth - box.offsetWidth - 150, top() + 8); // はじめは右上（記号の列の左）
-    draw();
+    onOpen();
+    if (moved) place(box.offsetLeft, box.offsetTop); else place(left(), top() + 8);
   };
-  $('calcClose').onclick = () => on(false);
+  close.onclick = () => on(false);
   head.addEventListener('pointerdown', e => {
     if (e.target.closest('button')) return;
     e.preventDefault();
@@ -111,4 +102,18 @@ export function initCalc(top) {
   });
   window.addEventListener('resize', () => { if (!box.hidden) place(box.offsetLeft, box.offsetTop); });
   return { close: () => on(false) };
+}
+
+export function initCalc(top) {
+  for (const k of KEYS) {
+    const b = document.createElement('button');
+    b.className = 'calc-key' + (k === '=' ? ' eq' : isOp(k) ? ' op' : /[\d.]/.test(k) ? '' : ' fn');
+    b.textContent = k;
+    if (NAMES[k]) b.setAttribute('aria-label', NAMES[k]);
+    b.onclick = () => { state = press(state, k); draw(); };
+    $('calcKeys').appendChild(b);
+  }
+  $('calcBack').onclick = () => { state = press(state, '⌫'); draw(); };
+  const box = $('calc');
+  return floatWin({ box, head: $('calcHead'), btn: $('calcBtn'), close: $('calcClose'), top, left: () => innerWidth - box.offsetWidth - 150, onOpen: draw }); // はじめは右上（記号の列の左）
 }

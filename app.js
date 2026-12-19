@@ -9,6 +9,7 @@ import { initPalette, recolorPalette } from './palette.js';
 import { openOverview, closeOverview } from './overview.js';
 import * as cue from './q.js';
 import { initCalc } from './calc.js';
+import { initCalendar } from './calendar.js';
 import { findWords } from './mark.js';
 import { makeZip, readZip, isZip } from './zip.js';
 import { loadOcr, ocrSaved, readInk, readPrint, shapeOf, shapeDist } from './ocr.js';
@@ -16,12 +17,12 @@ import { findBox, fitIn, freeBox, overlaps, shot, toUrl, player, linkImage, card
 
 const $ = id => document.getElementById(id);
 const COLORS = ['#1b1b1b', '#e0262b', '#1f4fd1', '#0f8f45', '#f08a00', '#ffd400'];
-// 道具ごとの太さ。def: はじめの3つ、min〜max: 長押しで変えられる範囲（消しゴムは画面上の半径、ほかは pt）
+// 道具ごとの太さ。pts: 長押しの先で選べる、よく使うポイント（消しゴムは直径なので、中の数字の2倍）。def: はじめの3つ、min〜max: 長押しで変えられる範囲（消しゴムは画面上の半径、ほかは pt）
 const WIDTHS = {
-  pen: { name: 'ペンの太さ', def: ink.PEN_W, min: 0.3, max: 14 },
-  hl: { name: 'マーカーの太さ', def: ink.HL_W, min: 2, max: 45 },
-  eraser: { name: '消しゴムの大きさ', def: [6, 12, 24], min: 2, max: 90 },
-  text: { name: '文字の大きさ', def: ink.TEXT_S, min: 6, max: 70 },
+  pen: { name: 'ペンの太さ', pts: [0.5, 1, 2, 3, 5], def: ink.PEN_W, min: 0.3, max: 14 },
+  hl: { name: 'マーカーの太さ', pts: [5, 10, 15, 20, 30], def: ink.HL_W, min: 2, max: 45 },
+  eraser: { name: '消しゴムの大きさ', pts: [5, 10, 20, 40, 80], def: [6, 12, 24], min: 2, max: 90 },
+  text: { name: '文字の大きさ', pts: [10.5, 12, 14, 18, 24], def: ink.TEXT_S, min: 6, max: 70 },
 };
 const st = {
   doc: null, ver: null, pdf: null, buf: null, notes: null, sizes: [],
@@ -582,24 +583,31 @@ widthBtns.forEach((b, k) => {
   pressable(b, pick, () => { pick(); openWidthPop(b, widthKind(), k); });
 });
 function openWidthPop(btn, kind, k) {
-  const { name, def, min, max } = WIDTHS[kind], span = Math.log(max / min);
+  const { name, pts, def, min, max } = WIDTHS[kind], twice = kind === 'eraser' ? 2 : 1, span = Math.log(max / min);
   const svg = ink.el('svg', { viewBox: '0 0 260 190', class: 'pop-view' }), row = document.createElement('div'), r = document.createElement('input'), reset = document.createElement('button');
   row.className = 'pop-row'; r.type = 'range'; r.min = 0; r.max = 1000; r.setAttribute('aria-label', name);
   const step = d => { const b = document.createElement('button'); b.className = 'btn icon'; b.textContent = d < 0 ? '−' : '＋'; b.setAttribute('aria-label', d < 0 ? '細く' : '太く'); b.onclick = () => { r.value = +r.value + d; r.oninput(); }; return b; };
+  const set = v => { st.ws[kind][k] = v; savePrefs(); updateToolbar(); };
+  const grid = document.createElement('div');
+  grid.className = 'pop-pts';
+  const ptBtns = pts.map(p => { const b = document.createElement('button'); b.className = 'btn'; b.append(p, Object.assign(document.createElement('small'), { textContent: 'pt' })); b.onclick = () => { set(p / twice); closePop(); }; grid.append(b); return [b, p]; });
   const draw = () => { // 実際に書いたときの大きさで見せる
+    const now = st.ws[kind][k] * twice;
+    $('pop').firstElementChild.textContent = `${name}　${+now.toFixed(1)} pt`;
+    for (const [b, p] of ptBtns) { const on = Math.abs(now - p) < 0.01; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
     const v = st.ws[kind][k], s = pageScale(currentPage()), c = st.color;
     svg.textContent = '';
     if (kind === 'eraser') svg.appendChild(ink.el('circle', { class: 'eraser-ring', cx: 130, cy: 95, r: v }));
     else if (kind === 'text') { const t = ink.el('text', { x: 130, y: 95 + v * s * 0.36, 'text-anchor': 'middle', 'font-size': v * s, fill: c }); t.textContent = 'あ'; svg.appendChild(t); }
     else svg.appendChild(ink.el('path', { d: 'M30 115C80 60 110 60 130 95S190 135 230 80', fill: 'none', stroke: c, 'stroke-width': v * s, 'stroke-linecap': 'round', 'stroke-opacity': kind === 'hl' ? 0.38 : 1 }));
   };
-  r.oninput = () => { st.ws[kind][k] = +(min * Math.exp(r.value / 1000 * span)).toFixed(2); savePrefs(); updateToolbar(); draw(); };
+  r.oninput = () => { set(+(min * Math.exp(r.value / 1000 * span)).toFixed(2)); draw(); };
   const sync = () => { r.value = Math.round(Math.log(st.ws[kind][k] / min) / span * 1000); draw(); };
   reset.className = 'btn'; reset.textContent = '最初の太さに戻す';
-  reset.onclick = () => { st.ws[kind][k] = def[k]; savePrefs(); updateToolbar(); sync(); };
+  reset.onclick = () => { set(def[k]); sync(); };
   row.append(step(-25), r, step(25));
+  openPop(btn, name, grid, svg, row, reset);
   sync();
-  openPop(btn, name, svg, row, reset);
 }
 $('palBtn').onclick = () => { st.palOpen = !st.palOpen; savePrefs(); updateToolbar(); };
 $('penOnly').onchange = e => { st.penOnly = e.target.checked; savePrefs(); updateToolbar(); };
@@ -790,7 +798,7 @@ const endSoundHold = () => { clearTimeout(soundHold?.t); soundHold = null; };
 wrapEl.addEventListener('pointerdown', e => {
   endSoundHold(); soundHeld = false;
   const it = mediaAt(e);
-  if (it?.f) soundHold = { x: e.clientX, y: e.clientY, t: setTimeout(() => { soundHold = null; soundHeld = true; if (it.ft === 'a') openSoundEdit(it.id); else openMedia(it); }, 500) }; // 長押し：音は始まりと終わり、動画は左上の窓
+  if (it?.f) soundHold = { x: e.clientX, y: e.clientY, t: setTimeout(() => { soundHold = null; soundHeld = true; openRange(it.id); }, 500) }; // 長押し：左上の窓で、始まりと終わりを決める
 });
 wrapEl.addEventListener('pointermove', e => { if (soundHold && Math.hypot(e.clientX - soundHold.x, e.clientY - soundHold.y) > 12) endSoundHold(); });
 for (const n of ['pointerup', 'pointercancel']) wrapEl.addEventListener(n, endSoundHold);
@@ -1106,7 +1114,7 @@ for (const n of ['fullscreenchange', 'webkitfullscreenchange']) document.addEven
 document.addEventListener('pointerdown', e => { if (!$('menu').hidden && !e.target.closest('#menu, #menuBtn')) $('menu').hidden = true; });
 $('back').onclick = async () => {
   closeTextEdit();
-  stopSound(); closePlayer(); closePop(); calc.close();
+  stopSound(); closePlayer(); closePop(); calc.close(); cal.close();
   if (st.doc?.kind === 'note') { try { st.doc.thumb = await noteThumb(); } catch (e) { console.error(e); } }
   await saveNow(); st.doc = null; st.pdf?.destroy?.(); st.pdf = null; io?.disconnect(); $('pages').textContent = ''; renderHome(); };
 $('mRename').onclick = async () => {
@@ -1995,12 +2003,14 @@ async function dropMedia(cx, cy, video) {
     if (pic) Object.assign(it, fitIn(box, pic.r), { src: pic.src });
     if (u) it.u = u; else delete it.u;
     for (const k of ['f', 'ft', 'fn', 'fz']) if (file) it[k] = file[k]; else delete it[k];
+    delete it.ta; delete it.tb; // 始まりと終わりは、前の動画のもの
     // 入れ替えは同じ重なり順のまま。新しいものは、先に書いた手書きの下に敷く。ただし、ほかの絵の下には隠さない
     const list = items(i), under = list.findLastIndex(v => v.t === 'i' && overlaps(it, v, 0)) + 1;
     st.notes.pages[i] = base ? list.map(v => (v.id === base.id ? it : v)) : [...list.slice(0, under), it, ...list.slice(under)];
     clearSel();
     drawPage(i);
     commit(i, before);
+    if (file) toast('▶ の長押しで、始まりと終わりを決められます', 2600);
   } catch (err) {
     busy(false);
     console.error(err);
@@ -2208,16 +2218,18 @@ function toggleSound(it) {
   watchSound();
 }
 
-// ---- 音の始まりと終わり（▶ の長押しで開く） ----
+// ---- 動画・音の始まりと終わり（▶ の長押しで開く） ----
 const clock = t => `${Math.floor(t / 60)}:${(Math.floor(t % 60 * 10) / 10).toFixed(1).padStart(4, '0')}`;
-let soundEdit = false;
+let soundEdit = false; // 音の画面を開いているか
 function closeSoundEdit() { if (soundEdit) closePlayer(); }
-function openSoundEdit(id) {
+// from: 動画を、この位置で止めて開く（決めていなければ、決めた範囲をすぐ再生する）
+function openRange(id, from) {
   const it = findItem(id)?.it, first = it, url = it && mediaUrls.get(it.f);
   if (!it) return;
+  const film = it.ft !== 'a', what = film ? '動画' : '音', bad = film ? 'この動画は再生できませんでした。MP4（H.264）に変えて試してください。' : 'この音は再生できませんでした。MP3 か M4A に変えて試してください。';
   if (!url) { mediaDialog(`「${it.fn || '音'}」は、この端末にまだ入っていません。\nファイルを選ぶと再生できます。`); return; }
-  stopSound();
-  const a = new Audio(), box = document.createElement('div'), now = document.createElement('b'), bar = document.createElement('input'), track = document.createElement('div');
+  stopSound(); closeInline();
+  const a = film ? document.createElement('video') : new Audio(), box = document.createElement('div'), now = document.createElement('b'), bar = document.createElement('input'), track = document.createElement('div');
   const mk = (text, fn, label) => { const b = document.createElement('button'); b.className = 'btn'; b.textContent = text; if (label) b.setAttribute('aria-label', label); b.onclick = fn; return b; };
   const row = (...n) => { const d = document.createElement('div'); d.className = 'snd-row'; d.append(...n); return d; };
   const cur = () => findItem(id)?.it || {};
@@ -2244,32 +2256,56 @@ function openSoundEdit(id) {
     track.style.setProperty('--a', `${ta / d * 100}%`); track.style.setProperty('--b', `${(tb ?? d) / d * 100}%`);
     inT.textContent = clock(ta); outT.textContent = tb == null ? '最後まで' : clock(tb);
     play.textContent = a.paused ? '▶ 再生' : '■ 止める';
+    wrap?.classList.toggle('paused', a.paused);
   };
   const loop = () => {
     draw();
     if (end != null && a.currentTime >= end) { a.pause(); end = null; }
     if (!a.paused) raf = requestAnimationFrame(loop);
   };
-  const go = () => a.play().then(() => { cancelAnimationFrame(raf); loop(); }, e => { if (e?.name !== 'AbortError') say('この音は再生できませんでした。MP3 か M4A に変えて試してください。'); });
+  // 自動で始められないとき（NotAllowedError）は、再生ボタンを押してもらう
+  const go = () => { stopSound(); return a.play().then(() => { cancelAnimationFrame(raf); loop(); }, e => { if (!['AbortError', 'NotAllowedError'].includes(e?.name) && !a.error) say(bad); }); };
   const inT = document.createElement('b'), outT = document.createElement('b');
   const play = mk('▶ 再生', () => { end = null; if (a.paused) go(); else a.pause(); });
   const range = mk('この範囲を再生', () => { const { ta = 0, tb } = cur(); a.currentTime = ta; end = tb ?? null; go(); });
-  const tune = (k, d) => () => { const { ta = 0, tb } = cur(); if (k === 'a') { put(ta + d, tb); a.currentTime = cur().ta || 0; } else put(ta, (tb ?? dur()) + d); };
+  const tune = (k, d) => () => {
+    const { ta = 0, tb } = cur();
+    if (k === 'a') { put(ta + d, tb); a.currentTime = cur().ta || 0; } else { put(ta, (tb ?? dur()) + d); if (film) { a.pause(); a.currentTime = cur().tb ?? dur(); } } // 動画は、終わりの場面を見せる
+  };
   bar.type = 'range'; bar.min = 0; bar.step = 0.01; bar.max = 1; bar.value = 0; bar.setAttribute('aria-label', '再生位置');
-  bar.oninput = () => { a.currentTime = +bar.value; now.textContent = `${clock(+bar.value)} / ${clock(dur())}`; };
+  bar.oninput = () => { end = null; a.currentTime = +bar.value; now.textContent = `${clock(+bar.value)} / ${clock(dur())}`; };
   track.className = 'snd-track'; track.append(bar);
   box.className = 'snd-edit';
+  let wrap = null;
+  if (film) {
+    wrap = document.createElement('div'); wrap.className = 'clip-wrap';
+    Object.assign(a, { className: 'clip', playsInline: true });
+    a.setAttribute('playsinline', '');
+    a.onclick = () => play.click();
+    a.onerror = () => { closePlayer(); say(bad); };
+    const tool = (cls, label, d, fn) => { const b = document.createElement('button'); b.className = cls; b.title = label; b.setAttribute('aria-label', label); b.innerHTML = icon(d); b.onclick = fn; wrap.append(b); };
+    wrap.append(a);
+    tool('grab-frame', 'この場面を台本の絵にする', CAMERA, () => useFrame(id, a));
+    tool('grab-frame big-view', '画面いっぱいで見る', '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>', () => {
+      try { if (a.requestFullscreen) a.requestFullscreen().catch(() => { /* 使えない環境 */ }); else a.webkitEnterFullscreen?.(); } catch (_) { /* まだ読み込めていない */ }
+    });
+    a.onfullscreenchange = () => { a.controls = document.fullscreenElement === a; };
+    box.classList.add('film'); box.append(wrap);
+  }
   box.append(now, track, row(play, range),
     row(mk('ここから始める', () => put(a.currentTime, cur().tb)), mk('−', tune('a', -0.1), '始まりを0.1秒前へ'), inT, mk('＋', tune('a', 0.1), '始まりを0.1秒後へ')),
     row(mk('ここで終わる', () => put(cur().ta || 0, a.currentTime)), mk('−', tune('b', -0.1), '終わりを0.1秒前へ'), outT, mk('＋', tune('b', 0.1), '終わりを0.1秒後へ')),
     mk('始まりと終わりを元に戻す', () => put(0, null)));
   a.preload = 'auto'; a.src = url;
-  a.onloadedmetadata = () => { bar.max = dur(); if (cur().ta) a.currentTime = cur().ta; draw(); };
+  const head = from ?? (it.ta || 0);
+  if (head) a.currentTime = head;
+  a.onloadedmetadata = () => { bar.max = dur(); if (Math.abs(a.currentTime - head) > 0.3) a.currentTime = head; draw(); };
   a.onpause = a.onseeked = draw;
-  openPlayer(first.fn || '音', box);
-  soundEdit = true;
-  playerEnd = () => { cancelAnimationFrame(raf); a.onpause = a.onseeked = null; a.pause(); a.removeAttribute('src'); a.load(); soundEdit = false; };
+  openPlayer(first.fn || what, box);
+  soundEdit = !film;
+  playerEnd = () => { cancelAnimationFrame(raf); a.onerror = a.onloadedmetadata = a.onpause = a.onseeked = null; a.pause(); a.removeAttribute('src'); a.load(); soundEdit = false; };
   draw();
+  if (film && from == null) { end = it.tb ?? null; go(); }
 }
 
 async function dropSound(cx, cy, size) {
@@ -2336,7 +2372,7 @@ function closeInline() {
   if (!inline) return;
   const { v, box } = inline;
   inline = null;
-  v.onerror = v.onended = v.onpause = v.onplay = null;
+  v.onerror = v.onended = v.onpause = v.onplay = v.ontimeupdate = v.onloadedmetadata = null;
   v.pause(); v.removeAttribute('src'); v.load();
   box.remove();
 }
@@ -2363,10 +2399,16 @@ function playInline(it) {
   box.append(v);
   add('ic-close', '動画を閉じる', '<path d="M6 6l12 12M18 6L6 18"/>', closeInline);
   add('ic-grab', 'この場面を台本の絵にする', CAMERA, () => useFrame(it.id, v));
-  add('ic-window', '左上の窓で見る', '<rect x="3" y="4.5" width="18" height="15" rx="1.5"/><path d="M3 12h9V4.5"/>', () => { const t = v.currentTime, now = findItem(it.id)?.it || it; openMedia(now); const w = $('playerBody').querySelector('video'); if (w) cueAt(w, t); });
+  add('ic-window', '左上の窓で見る・始まりと終わりを決める', '<rect x="3" y="4.5" width="18" height="15" rx="1.5"/><path d="M3 12h9V4.5"/>', () => openRange(it.id, v.currentTime));
   box.onclick = () => { if (v.paused) { stopSound(); v.play().catch(() => { /* もう一度押してもらう */ }); } else v.pause(); };
-  v.onpause = v.onplay = () => box.classList.toggle('paused', v.paused);
+  // 決めた終わりまで来たら、元の絵に戻す
+  const atEnd = () => { const tb = findItem(it.id)?.it.tb; if (inline?.v === v && tb != null && v.currentTime >= tb) { closeInline(); return true; } return false; };
+  const watch = () => { if (inline?.v === v && !atEnd() && !v.paused) requestAnimationFrame(watch); };
+  v.onpause = () => box.classList.add('paused');
+  v.onplay = () => { box.classList.remove('paused'); watch(); };
+  v.ontimeupdate = atEnd;
   v.onended = closeInline;
+  if (it.ta) cueAt(v, it.ta);
   v.onerror = () => { closeInline(); say('この動画は再生できませんでした。MP4（H.264）に変えて試してください。'); };
   inline = { id: it.id, i: page.i, v, box };
   placeInline();
@@ -2378,22 +2420,7 @@ function playInline(it) {
 function openMedia(it) {
   if (it.f && it.ft === 'a') { $('playerBody').querySelector('video')?.pause(); toggleSound(it); return; }
   stopSound(); closeInline();
-  if (it.f) {
-    const url = mediaUrls.get(it.f), v = document.createElement('video');
-    if (!url) { mediaDialog(`「${it.fn || '動画'}」は、この端末にまだ入っていません。\nファイルを選ぶと再生できます。`); return; }
-    Object.assign(v, { className: 'clip', controls: true, playsInline: true, src: url });
-    v.setAttribute('playsinline', '');
-    v.onerror = () => { closePlayer(); say('この動画は再生できませんでした。MP4（H.264）に変えて試してください。'); };
-    const wrap = document.createElement('div'), grabBtn = document.createElement('button');
-    wrap.className = 'clip-wrap'; grabBtn.className = 'grab-frame';
-    grabBtn.title = 'この場面を台本の絵にする'; grabBtn.setAttribute('aria-label', grabBtn.title);
-    grabBtn.innerHTML = icon(CAMERA);
-    grabBtn.onclick = () => useFrame(it.id, v);
-    wrap.append(v, grabBtn);
-    openPlayer(it.fn || '動画', wrap);
-    v.play().catch(() => { /* 自動で始まらないときは、再生ボタンを押してもらう */ });
-    return;
-  }
+  if (it.f) { openRange(it.id); return; }
   const u = toUrl(it.u);
   if (!u) return;
   const p = player(u), body = [], a = document.createElement('a');
@@ -2409,7 +2436,24 @@ function openMedia(it) {
 }
 
 // ---------------- 電卓 ----------------
-const calc = initCalc(() => (document.querySelector('.screen:not([hidden]) .bar')?.getBoundingClientRect().bottom || 0) + 4);
+const underBar = () => (document.querySelector('.screen:not([hidden]) .bar')?.getBoundingClientRect().bottom || 0) + 4;
+const calc = initCalc(underBar);
+
+// ---------------- カレンダー ----------------
+const cal = initCalendar({
+  top: underBar,
+  size: () => width('text') * pageScale(currentPage()),
+  color: () => st.hues.pen,
+  hint: () => toast('日付を台本までドラッグしてください', 1800),
+  drop(text, cx, cy) {
+    const at = dropAt(cx, cy);
+    if (!at) return;
+    const it = { t: 'x', id: db.uid(), x: 0, y: 0, v: text, c: st.hues.pen, s: width('text') }, b = ink.bbox(it), s = st.sizes[at.i];
+    it.x = +Math.max(0, Math.min(s.w - b.w, at.x - b.w / 2)).toFixed(2);
+    it.y = +Math.max(0, Math.min(s.h - b.h, at.y - b.h / 2)).toFixed(2);
+    addItems(at.i, [it]);
+  },
+});
 
 // ---------------- 起動 ----------------
 loadPrefs();
