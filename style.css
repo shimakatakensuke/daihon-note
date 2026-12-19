@@ -227,7 +227,15 @@ svg.ink .sel-handle { fill: #fff; stroke: #2f7cf6; stroke-width: 3; vector-effec
 /* Q と映像（パレットの先頭） */
 .pal-fixed { display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 18px; color: inherit; opacity: .8; }
 .pal-box { display: flex; align-items: center; justify-content: center; border: 2px solid currentColor; background: rgba(255,255,255,.7); font-weight: 700; white-space: nowrap; }
-svg.ink .media-open { cursor: pointer; }
+svg.ink .media-open, svg.ink .lock-btn { cursor: pointer; }
+svg.ink .lock-btn, svg.ink .lock-btn * { pointer-events: auto; }
+.lock-btn .face { fill: #fff; stroke: #2f7cf6; stroke-width: 2; }
+.lock-btn .body { fill: #2f7cf6; }
+.lock-btn .bow { fill: none; stroke: #2f7cf6; stroke-width: 1.8; stroke-linecap: round; }
+.lock-btn.on { opacity: .6; }
+.lock-btn.on .face { fill: #3b4352; stroke: #fff; stroke-width: 1; }
+.lock-btn.on .body { fill: #fff; }
+.lock-btn.on .bow { stroke: #fff; }
 svg.ink .media-open .ic-stop, svg.ink .media-open.playing .ic-play { display: none; }
 svg.ink .media-open.playing .ic-stop { display: inline; }
 svg.ink .media-open.playing .ring { fill: #d6262b; }

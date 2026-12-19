@@ -380,6 +380,7 @@ function layout() {
     el.style.height = `${w * s.h / s.w}px`;
   });
   st.inner.style.width = `${Math.max(bw, $('pages').clientWidth - 32)}px`;
+  st.pageEls.forEach((el, i) => { for (const n of el.querySelectorAll('.lock-btn')) n.setAttribute('transform', n.getAttribute('transform').replace(/scale\(.*\)/, `scale(${1 / pageScale(i)})`)); }); // 鍵は、拡大しても同じ大きさ
 }
 
 function releasePage(i) {
@@ -427,6 +428,26 @@ function rerenderVisible() {
 
 function items(i) { return st.notes.pages[i] || (st.notes.pages[i] = []); }
 
+// 映像・音・画像の左下に出す鍵。選んだときは開いた鍵（押すとロック）、ロック中は閉じた鍵（押すと外れる）
+function lockBtn(i, b, ids, on) {
+  const s = st.sizes[i], k = pageScale(i) || 1, r = 11 / k, n = ink.el('g', { class: on ? 'lock-btn on' : 'sel-lock lock-btn' });
+  n.dataset.lock = ids.join(' ');  // 開いた直後はページの幅がまだ決まっていないので、k は layout() で合わせ直す
+  n.setAttribute('transform', `translate(${Math.max(r, Math.min(s.w - r, b.x - 4))} ${Math.max(r, Math.min(s.h - r, b.y + b.h + 4))}) scale(${1 / k})`);
+  const t = ink.el('title', {});
+  t.textContent = on ? 'ロックを外す' : 'ロックする（ペンで選ばれなくなる）';
+  n.append(t, ink.el('circle', { r: 17, fill: 'transparent' }), ink.el('circle', { class: 'face', r: 11 }),
+    ink.el('rect', { class: 'body', x: -4.5, y: -0.5, width: 9, height: 6.5, rx: 1.2 }), ink.el('path', { class: 'bow', d: on ? 'M-2.8 -.5V-3a2.8 2.8 0 0 1 5.6 0V-.5' : 'M-2.8 -.5V-4a2.8 2.8 0 0 1 5.4 -1' }));
+  return n;
+}
+function toggleLock(n) {
+  const i = pageAt(n), ids = new Set(n.dataset.lock.split(' ')), list = items(i).filter(it => ids.has(it.id)), on = !n.classList.contains('on');
+  if (!list.length) return;
+  const before = ink.clone(items(i));
+  for (const it of list) if (on) it.lk = 1; else delete it.lk;
+  if (on) { clearSel(); drawPage(i); } else setSel(i, ids); // 外したら、すぐ動かせるように選んでおく
+  commit(i, before);
+  toast(on ? 'ロックしました。鍵を押すと外れます' : 'ロックを外しました', 1600);
+}
 function drawPage(i) {
   const svg = st.pageEls[i]?.querySelector('svg.ink');
   if (!svg) return;
@@ -437,8 +458,10 @@ function drawPage(i) {
       const b = ink.unionBox(sel), k = pageScale(i);
       svg.appendChild(ink.el('rect', { class: 'sel-box', x: b.x - 4, y: b.y - 4, width: b.w + 8, height: b.h + 8 }));
       svg.appendChild(ink.el('circle', { class: 'sel-handle', cx: b.x + b.w + 4, cy: b.y + b.h + 4, r: 9 / k }));
+      if (sel.every(it => it.t === 'i')) svg.appendChild(lockBtn(i, b, sel.map(it => it.id), false));
     }
   }
+  for (const it of items(i)) if (it.lk) svg.appendChild(lockBtn(i, it, [it.id], true));
   markPlaying(svg);
   if (inline?.i === i) placeInline();
   if (st.notes.warn?.[i]) {
@@ -760,7 +783,7 @@ function onHandle(e) {
 // 置いたもの（番号・文字・映像・音・登録した記号・取り込んだ小さなスタンプ）は、どの道具でもその上からペンで動かせる。
 // 大きな写真（ページの3分の1より大きいもの）は上に書き込むことが多いので、ペンを止めて押し続けたときだけ動かす
 const isPhoto = (it, i) => it.t === 'i' && !it.f && !it.u && (it.ph ? it.w * it.h > st.sizes[i].w * st.sizes[i].h * 0.35 : Math.min(it.w, it.h) > 60);
-const isPlaced = (it, i) => (it.t === 's' ? !!it.g : !isPhoto(it, i));
+const isPlaced = (it, i) => !it.lk && (it.t === 's' ? !!it.g : !isPhoto(it, i));
 function placedAt(i, x, y, k) {
   for (const it of [...items(i)].reverse()) {
     if (!isPlaced(it, i)) continue;
@@ -802,8 +825,10 @@ wrapEl.addEventListener('pointerdown', e => {
 });
 wrapEl.addEventListener('pointermove', e => { if (soundHold && Math.hypot(e.clientX - soundHold.x, e.clientY - soundHold.y) > 12) endSoundHold(); });
 for (const n of ['pointerup', 'pointercancel']) wrapEl.addEventListener(n, endSoundHold);
+wrapEl.addEventListener('click', e => { const n = e.target.closest?.('.lock-btn'); if (n) toggleLock(n); });
 wrapEl.addEventListener('click', e => { const it = mediaAt(e); if (soundHeld) soundHeld = false; else if (it?.f && it.ft !== 'a') playInline(it); else if (it) openMedia(it); });
 wrapEl.addEventListener('pointerdown', e => {
+  if (!g && e.target.closest?.('.lock-btn')) return;
   if (!g && !onHandle(e) && mediaAt(e)) return;
   if (g || !canDraw(e) || e.target.closest('.text-edit, .inline-clip')) return;
   const scaling = onHandle(e);
@@ -827,7 +852,7 @@ wrapEl.addEventListener('pointerdown', e => {
     g.el = ink.itemSvg(g.item);
     if (off) g.el.setAttribute('visibility', 'hidden');
     svg.appendChild(g.el);
-    g.photo = [...items(i)].reverse().find(it => isPhoto(it, i) && ink.hit(it, x, y, 0));
+    g.photo = [...items(i)].reverse().find(it => !it.lk && isPhoto(it, i) && ink.hit(it, x, y, 0));
     Object.assign(g, { hx: e.clientX, hy: e.clientY, still: performance.now(), press: e.pressure });
     g.timer = setInterval(checkHold, 50);
   } else if (st.tool === 'eraser') {
@@ -933,8 +958,8 @@ function endGesture(e, cancel) {
     }
   } else if (g.mode === 'lasso') {
     g.el.remove();
-    const hits = cancel ? [] : g.moved ? items(i).filter(it => ink.inLasso(it, g.poly))
-      : [...items(i)].reverse().filter(it => ink.hit(it, x, y, 6 / g.scale)).slice(0, 1);
+    const hits = cancel ? [] : g.moved ? items(i).filter(it => !it.lk && ink.inLasso(it, g.poly))
+      : [...items(i)].reverse().filter(it => !it.lk && ink.hit(it, x, y, 6 / g.scale)).slice(0, 1);
     setSel(i, withGroups(i, hits));
   } else if (g.tool === 'text' && !cancel && !g.off) {
     openTextEdit(i, { t: 'x', id: db.uid(), x: +x.toFixed(2), y: +(y - width('text') * 0.7).toFixed(2), v: '', c: st.color, s: width('text') }, false);
@@ -969,7 +994,7 @@ function eraseAt(i, x, y, scale) {
       const rest = ink.eraseStroke(it, ax, ay, x, y, r, b)?.map(p => ({ ...it, id: db.uid(), p }));
       if (!rest) { keep.push(it); continue; }
       keep.push(...rest); swap(it, rest);
-    } else if (it.t === 'i' && (it.ph || Math.min(it.w, it.h) > 60)) {
+    } else if (it.t === 'i' && (it.lk || it.ph || Math.min(it.w, it.h) > 60)) {
       keep.push(it); // 写真の上の線をこすっても、写真は消さない（写真は「選択」から削除）
     } else if (ink.hit(it, x, y, r)) swap(it, []);
     else keep.push(it);
@@ -1017,7 +1042,7 @@ wrapEl.addEventListener('touchstart', e => {
     e.preventDefault();
     return;
   }
-  if (st.tool === 'hand' || e.target.closest?.('.add-page') || e.target.closest?.('.media-open, .inline-clip')) return;
+  if (st.tool === 'hand' || e.target.closest?.('.add-page') || e.target.closest?.('.media-open, .lock-btn, .inline-clip')) return;
   if ([...e.touches].some(isPen) || !st.penOnly) e.preventDefault();
 }, { passive: false });
 wrapEl.addEventListener('touchmove', e => {
@@ -1029,7 +1054,7 @@ wrapEl.addEventListener('touchmove', e => {
     return;
   }
   if (g?.pen) { e.preventDefault(); return; }
-  if (st.tool === 'hand' || e.target.closest?.('.add-page') || e.target.closest?.('.media-open, .inline-clip')) return;
+  if (st.tool === 'hand' || e.target.closest?.('.add-page') || e.target.closest?.('.media-open, .lock-btn, .inline-clip')) return;
   if ([...e.touches].some(isPen) || !st.penOnly) e.preventDefault();
 }, { passive: false });
 // 指で2回たたくと元に戻す。ペンで書いている間や直後は、手のひらの誤操作を避けるため効かない
@@ -1042,7 +1067,7 @@ function toast(msg, ms = 900) {
 }
 wrapEl.addEventListener('touchstart', e => {
   const t = e.touches[0];
-  tap = e.touches.length === 1 && !isPen(t) && !(t.radiusX > 40) && (st.penOnly || st.tool === 'hand') && !e.target.closest?.('.media-open, .inline-clip, .add-page, .text-edit')
+  tap = e.touches.length === 1 && !isPen(t) && !(t.radiusX > 40) && (st.penOnly || st.tool === 'hand') && !e.target.closest?.('.media-open, .lock-btn, .inline-clip, .add-page, .text-edit')
     ? { x: t.clientX, y: t.clientY, at: performance.now() } : null;
   if (!tap) tapPrev = null;
 }, { passive: true });
