@@ -1,5 +1,6 @@
 // 台本ノート専用ファイル（.daihon）の書き出し・読み込み
-// 並び: "DAIHON1\n"(8バイト) | 見出しの長さ(uint32 LE) | 見出し(JSON, UTF-8) | 版ごとのPDF… | 動画と音…
+// 並び: "DAIHON1\n"(8バイト) | 見出しの長さ(uint32 LE) | 見出し(JSON, UTF-8) | 版ごとのPDF…
+// 前の形のファイルには、最後に動画と音の中身（見出しの media）も入っている。読み込みだけ対応する
 // 見出し: { name, current:版の番号, versions:[{label,date,hide,from:版の番号|null,notes,pdfLen}], media:[{id,type,name,len}] }
 import * as db from './db.js';
 import { toUrl } from './media.js';
@@ -10,37 +11,41 @@ export async function isBundle(file) {
   return (await file.slice(0, 8).text()) === MAGIC;
 }
 
-// 選んだ版で使っている動画と音 → [{ id, blob, name }]
-export async function mediaOf(vids) {
-  const ids = new Set();
-  for (const vid of vids) for (const list of Object.values((await db.getNotes(vid)).pages)) for (const it of list) if (it.f) ids.add(it.f);
-  const out = [];
-  for (const id of ids) { const m = await db.getMedia(id); if (m) out.push({ id, blob: m.blob, name: m.name }); }
-  return out;
+// 台本で使っている動画と音の一覧 → [{ f, ft, fn: ファイル名, fz: 大きさ, have: この端末に中身があるか }]
+export async function usedMedia(vids) {
+  const out = new Map();
+  for (const vid of vids) for (const list of Object.values((await db.getNotes(vid)).pages)) for (const it of list) if (it.f && !out.has(it.f)) out.set(it.f, { f: it.f, ft: it.ft, fn: it.fn || '', fz: it.fz });
+  for (const m of out.values()) { const b = await db.getMedia(m.f); m.have = !!b; if (b) m.fz = b.blob.size; }
+  return [...out.values()];
 }
 
-// vids に入っている版だけを書き出す。media は一緒に入れる動画と音
-export async function packDoc(doc, vids, media = []) {
+// vids に入っている版だけを書き出す。動画と音は中身を入れず、番号・名前・大きさだけを書き込みに残す
+export async function packDoc(doc, vids) {
+  const size = new Map((await usedMedia(vids)).map(m => [m.f, m.fz]));
   const vs = doc.versions.filter(v => vids.includes(v.vid));
   const pdfs = [];
   const versions = [];
   for (const v of vs) {
-    const pdf = await db.getPdf(v.vid);
+    const pdf = await db.getPdf(v.vid), notes = await db.getNotes(v.vid);
+    for (const list of Object.values(notes.pages)) for (const it of list) if (it.f && size.get(it.f)) it.fz = size.get(it.f);
     const from = vs.findIndex(x => x.vid === v.from);
     pdfs.push(pdf);
-    versions.push({ label: v.label, date: v.date, hide: !!v.hide, from: from < 0 ? null : from, notes: await db.getNotes(v.vid), pdfLen: pdf.byteLength });
+    versions.push({ label: v.label, date: v.date, hide: !!v.hide, from: from < 0 ? null : from, notes, pdfLen: pdf.byteLength });
   }
   const current = Math.max(0, vs.findIndex(v => v.vid === doc.current));
-  const head = new TextEncoder().encode(JSON.stringify({ name: doc.name, kind: doc.kind, paper: doc.paper, current, versions, media: media.map(m => ({ id: m.id, type: m.blob.type, name: m.name, len: m.blob.size })) }));
+  const head = new TextEncoder().encode(JSON.stringify({ name: doc.name, kind: doc.kind, paper: doc.paper, current, versions }));
   const len = new Uint8Array(4);
   new DataView(len.buffer).setUint32(0, head.length, true);
-  return new Blob([MAGIC, len, head, ...pdfs, ...media.map(m => m.blob)], { type: 'application/octet-stream' });
+  return new Blob([MAGIC, len, head, ...pdfs], { type: 'application/octet-stream' });
 }
 
 // ---- 読み込み。人からもらうファイルなので、決まった形のものだけを通す ----
 const num = v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1e6;
 const pos = v => num(v) && v > 0;
 const str = (v, max) => String(v ?? '').slice(0, max);
+
+// 中身の入っていない動画・音。番号はそのまま残すので、同じ端末で開き直したときや、もう一度受け取ったときは、つなぎ直さずに再生できる
+const mediaRef = it => ({ f: it.f, ft: it.ft, fn: str(it.fn, 200), ...(Number.isInteger(it.fz) && it.fz > 0 ? { fz: it.fz } : {}) });
 
 function cleanItem(it, media) {
   if (!it || typeof it !== 'object') return null;
@@ -49,7 +54,9 @@ function cleanItem(it, media) {
   if (it.t === 'i') {
     if (![it.x, it.y].every(num) || !pos(it.w) || !pos(it.h)) return null;
     if (typeof it.src !== 'string' || !/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(it.src)) return null;
-    return { t: 'i', id, x: it.x, y: it.y, w: it.w, h: it.h, src: it.src, ...(it.ph ? { ph: 1 } : {}), ...(typeof it.u === 'string' && it.u.length < 4000 && toUrl(it.u) ? { u: toUrl(it.u) } : {}), ...(media.has(it.f) ? { f: media.get(it.f).id, ft: media.get(it.f).type.startsWith('audio') ? 'a' : 'v', fn: media.get(it.f).name, ...(pos(it.ta) ? { ta: it.ta } : {}), ...(pos(it.tb) ? { tb: it.tb } : {}) } : {}), ...g };
+    const m = media.get(it.f), file = m ? { f: m.id, ft: m.type.startsWith('audio') ? 'a' : 'v', fn: m.name, fz: m.blob.size }
+      : /^[a-z0-9]{6,40}$/.test(it.f) && ['v', 'a'].includes(it.ft) ? mediaRef(it) : null;
+    return { t: 'i', id, x: it.x, y: it.y, w: it.w, h: it.h, src: it.src, ...(it.ph ? { ph: 1 } : {}), ...(typeof it.u === 'string' && it.u.length < 4000 && toUrl(it.u) ? { u: toUrl(it.u) } : {}), ...(file ? { ...file, ...(pos(it.ta) ? { ta: it.ta } : {}), ...(pos(it.tb) ? { tb: it.tb } : {}) } : {}), ...g };
   }
   const c = /^#[0-9a-f]{6}$/i.test(it.c) ? it.c : '#1b1b1b';
   if (it.t === 's') {
