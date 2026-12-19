@@ -49,18 +49,18 @@
     </div>
 
     <div class="group" id="colorGroup">
-      <button class="swatch" data-color="#1b1b1b" style="--c:#1b1b1b" aria-label="黒"></button>
-      <button class="swatch" data-color="#e0262b" style="--c:#e0262b" aria-label="赤"></button>
-      <button class="swatch" data-color="#1f4fd1" style="--c:#1f4fd1" aria-label="青"></button>
-      <button class="swatch" data-color="#0f8f45" style="--c:#0f8f45" aria-label="緑"></button>
-      <button class="swatch" data-color="#f08a00" style="--c:#f08a00" aria-label="オレンジ"></button>
-      <button class="swatch" data-color="#ffd400" style="--c:#ffd400" aria-label="黄"></button>
+      <button class="swatch" style="--c:#1b1b1b" aria-label="色" title="長押しで色を変える"></button>
+      <button class="swatch" style="--c:#e0262b" aria-label="色" title="長押しで色を変える"></button>
+      <button class="swatch" style="--c:#1f4fd1" aria-label="色" title="長押しで色を変える"></button>
+      <button class="swatch" style="--c:#0f8f45" aria-label="色" title="長押しで色を変える"></button>
+      <button class="swatch" style="--c:#f08a00" aria-label="色" title="長押しで色を変える"></button>
+      <button class="swatch" style="--c:#ffd400" aria-label="色" title="長押しで色を変える"></button>
     </div>
 
     <div class="group" id="widthGroup">
-      <button class="width" data-w="1" aria-label="細"><i style="--s:3px"></i></button>
-      <button class="width" data-w="2" aria-label="中"><i style="--s:6px"></i></button>
-      <button class="width" data-w="3" aria-label="太"><i style="--s:10px"></i></button>
+      <button class="width" aria-label="太さ1" title="長押しで太さを変える"><i style="--s:3px"></i></button>
+      <button class="width" aria-label="太さ2" title="長押しで太さを変える"><i style="--s:6px"></i></button>
+      <button class="width" aria-label="太さ3" title="長押しで太さを変える"><i style="--s:10px"></i></button>
     </div>
 
     <div class="group" id="numGroup" hidden>
@@ -73,8 +73,8 @@
     <div class="group"><button id="palBtn" class="tool" title="いつも使う記号">記号</button></div>
 
     <div class="spacer"></div>
-    <button id="undo" class="btn icon" title="元に戻す" aria-label="元に戻す">↶</button>
-    <button id="redo" class="btn icon" title="やり直す" aria-label="やり直す">↷</button>
+    <button id="undo" class="btn icon big" title="元に戻す" aria-label="元に戻す">↶</button>
+    <button id="redo" class="btn icon big" title="やり直す" aria-label="やり直す">↷</button>
     <button id="menuBtn" class="btn" aria-haspopup="true">メニュー</button>
   </header>
 
@@ -160,6 +160,15 @@
     <button id="rvApply" class="btn primary">この内容で移す</button>
   </footer>
 </section>
+
+<!-- 映像の小窓（左上） -->
+<aside id="player" class="player" aria-label="再生" hidden>
+  <div class="player-head"><span id="playerTitle"></span><button id="playerClose" class="btn icon" aria-label="閉じる">×</button></div>
+  <div id="playerBody"></div>
+</aside>
+
+<!-- 太さ・色を変える小さな画面 -->
+<div id="pop" class="pop" hidden></div>
 
 <!-- 汎用ダイアログ -->
 <div id="dlg" class="dlg" hidden>

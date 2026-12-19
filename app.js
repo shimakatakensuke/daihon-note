@@ -12,9 +12,23 @@ import { loadOcr, ocrSaved, readInk, readPrint, shapeOf, shapeDist } from './ocr
 import { findBox, fitIn, shot, toUrl, player, linkImage, card, soundCard, mediaType, sizeText } from './media.js';
 
 const $ = id => document.getElementById(id);
+const COLORS = ['#1b1b1b', '#e0262b', '#1f4fd1', '#0f8f45', '#f08a00', '#ffd400'];
+// 道具ごとの太さ。def: はじめの3つ、min〜max: 長押しで変えられる範囲（消しゴムは画面上の半径、ほかは pt）
+const WIDTHS = {
+  pen: { name: 'ペンの太さ', def: ink.PEN_W, min: 0.3, max: 14 },
+  hl: { name: 'マーカーの太さ', def: ink.HL_W, min: 2, max: 45 },
+  eraser: { name: '消しゴムの大きさ', def: [6, 12, 24], min: 2, max: 90 },
+  num: { name: '番号の大きさ', def: ink.NUM_S, min: 8, max: 70 },
+  text: { name: '文字の大きさ', def: ink.TEXT_S, min: 6, max: 70 },
+};
 const st = {
   doc: null, ver: null, pdf: null, buf: null, notes: null, sizes: [],
-  zoom: 1, tool: 'pen', color: '#1b1b1b', wi: 1, numNext: 1, penOnly: true, palOpen: true, clip: null,
+  zoom: 1, tool: 'pen', numNext: 1,
+  cols: [...COLORS], hues: { pen: '#1b1b1b', hl: '#ffd400' }, // 色の並びと、ペン・マーカーそれぞれで選んでいる色
+  ws: {}, wis: {}, // 太さの3つのボタンの中身と、選んでいるもの（道具ごと）
+  get color() { return this.hues[this.tool === 'hl' ? 'hl' : 'pen']; },
+  set color(c) { this.hues[this.tool === 'hl' ? 'hl' : 'pen'] = c; },
+  penOnly: true, palOpen: true, clip: null,
   sel: null, undo: [], redo: [], pageEls: [],
 };
 
@@ -58,13 +72,21 @@ const fmtDate = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.ge
 const stem = name => name.replace(/\.pdf$/i, '');
 
 function loadPrefs() {
-  try {
-    const p = JSON.parse(localStorage.getItem('daihon-prefs') || '{}');
-    Object.assign(st, { tool: p.tool || 'pen', color: p.color || '#1b1b1b', wi: p.wi ?? 1, penOnly: p.penOnly ?? true, palOpen: p.palOpen ?? true });
-  } catch (e) { /* 使えない環境 */ }
+  let p = {};
+  try { p = JSON.parse(localStorage.getItem('daihon-prefs') || '{}') || {}; } catch (e) { /* 使えない環境 */ }
+  {
+    const hex = (c, d) => (/^#[0-9a-f]{6}$/i.test(c) ? c : d);
+    st.cols = COLORS.map((c, k) => hex(p.cols?.[k], c));
+    st.hues = { pen: hex(p.hues?.pen ?? p.color, '#1b1b1b'), hl: hex(p.hues?.hl, '#ffd400') };
+    for (const [k, w] of Object.entries(WIDTHS)) {
+      st.ws[k] = w.def.map((d, n) => { const v = p.ws?.[k]?.[n]; return v >= w.min && v <= w.max ? v : d; });
+      st.wis[k] = [0, 1, 2].includes(p.wis?.[k]) ? p.wis[k] : [0, 1, 2].includes(p.wi) ? p.wi : 1;
+    }
+    Object.assign(st, { tool: p.tool || 'pen', penOnly: p.penOnly ?? true, palOpen: p.palOpen ?? true });
+  }
 }
 function savePrefs() {
-  try { localStorage.setItem('daihon-prefs', JSON.stringify({ tool: st.tool, color: st.color, wi: st.wi, penOnly: st.penOnly, palOpen: st.palOpen })); } catch (e) { /* 使えない環境 */ }
+  try { localStorage.setItem('daihon-prefs', JSON.stringify({ tool: st.tool, cols: st.cols, hues: st.hues, ws: st.ws, wis: st.wis, penOnly: st.penOnly, palOpen: st.palOpen })); } catch (e) { /* 使えない環境 */ }
 }
 
 // ---------------- ホーム ----------------
@@ -422,17 +444,23 @@ function scrollToPage(i) {
   if (el) $('pages').scrollTop = el.offsetTop - 24;
 }
 
+const clampZoom = z => Math.max(0.4, Math.min(5, z));
+// (ax, ay) の下にある場所を、動かさずに拡大縮小する
 function setZoom(z, ax, ay) {
   const wrap = $('pages');
-  z = Math.max(0.4, Math.min(4, z));
+  z = clampZoom(z);
   const r = wrap.getBoundingClientRect();
   ax = ax ?? r.left + r.width / 2; ay = ay ?? r.top + r.height / 2;
-  const k = z / st.zoom;
-  const cx = wrap.scrollLeft + ax - r.left, cy = wrap.scrollTop + ay - r.top;
+  // ページの間のすき間は拡大されないので、いちばん近いページの中の位置で合わせる
+  let el = st.pageEls[0], bd = Infinity;
+  for (const p of st.pageEls) { const b = p.getBoundingClientRect(), d = Math.max(b.top - ay, ay - b.bottom, 0); if (d < bd) { bd = d; el = p; } }
+  const a = el.getBoundingClientRect(), fx = (ax - a.left) / a.width, fy = (ay - a.top) / a.height;
   st.zoom = z;
+  st.inner.style.transform = '';
   layout();
-  wrap.scrollLeft = cx * k - (ax - r.left);
-  wrap.scrollTop = cy * k - (ay - r.top);
+  const b = el.getBoundingClientRect();
+  wrap.scrollLeft += b.left + fx * b.width - ax;
+  wrap.scrollTop += b.top + fy * b.height - ay;
   if (st.sel) drawPage(st.sel.page); // つまみの大きさを合わせ直す
   rerenderVisible();
 }
@@ -453,8 +481,12 @@ window.addEventListener('resize', () => {
 // ---------------- 道具 ----------------
 function updateToolbar() {
   document.querySelectorAll('.tool').forEach(b => b.classList.toggle('on', b.dataset.tool === st.tool));
-  document.querySelectorAll('.swatch').forEach(b => b.classList.toggle('on', b.dataset.color === st.color));
-  document.querySelectorAll('.width').forEach(b => b.classList.toggle('on', +b.dataset.w === st.wi + 1));
+  swatches.forEach((b, k) => { b.style.setProperty('--c', st.cols[k]); b.classList.toggle('on', st.cols[k] === st.color); });
+  const wk = widthKind();
+  widthBtns.forEach((b, k) => {
+    b.classList.toggle('on', st.wis[wk] === k);
+    b.firstElementChild.style.setProperty('--s', `${Math.max(2, Math.min(28, st.ws[wk][k] * (wk === 'pen' ? 2.2 : wk === 'num' || wk === 'text' ? 0.6 : 0.9))).toFixed(1)}px`);
+  });
   $('numGroup').hidden = st.tool !== 'num';
   $('numNext').textContent = st.numNext;
   $('selGroup').hidden = !(st.tool === 'select' || st.sel);
@@ -471,13 +503,87 @@ document.querySelectorAll('.tool').forEach(b => b.onclick = () => {
   if (st.tool !== 'select') clearSel();
   savePrefs(); updateToolbar();
 });
-document.querySelectorAll('.swatch').forEach(b => b.onclick = () => {
-  st.color = b.dataset.color;
-  if (st.tool === 'select' && st.sel) recolorSel(st.color); else clearSel(); // ペンのときは、これから書く色だけを変える
-  if (['eraser', 'hand', 'select'].includes(st.tool) && !st.sel) st.tool = 'pen';
+// 押すと tap、長押しで hold
+function pressable(b, tap, hold) {
+  let t = null, held = false, x = 0, y = 0;
+  const stop = () => { clearTimeout(t); t = null; };
+  b.addEventListener('pointerdown', e => { held = false; x = e.clientX; y = e.clientY; stop(); t = setTimeout(() => { t = null; held = true; hold(); }, 400); });
+  b.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - x, e.clientY - y) > 12) stop(); });
+  for (const n of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(n, stop);
+  b.addEventListener('contextmenu', e => e.preventDefault());
+  b.onclick = () => { stop(); if (held) held = false; else tap(); };
+}
+// ボタンの下に出す小さな画面。外を触ると閉じる
+let popBtn = null;
+function openPop(btn, title, ...nodes) {
+  const p = $('pop'), h = document.createElement('b');
+  h.textContent = title;
+  p.replaceChildren(h, ...nodes);
+  p.hidden = false; popBtn = btn;
+  const r = btn.getBoundingClientRect();
+  p.style.top = `${r.bottom + 10}px`;
+  p.style.left = `${Math.max(10, Math.min(innerWidth - p.offsetWidth - 10, r.left + r.width / 2 - p.offsetWidth / 2))}px`;
+}
+function closePop() { $('pop').hidden = true; popBtn = null; }
+document.addEventListener('pointerdown', e => { if (popBtn && !e.target.closest('#pop')) closePop(); }, true);
+
+const swatches = [...document.querySelectorAll('.swatch')], widthBtns = [...document.querySelectorAll('.width')];
+const penIfIdle = () => { if (['eraser', 'hand', 'select'].includes(st.tool)) st.tool = 'pen'; };
+swatches.forEach((b, k) => pressable(b, () => {
+  if (st.tool === 'select' && st.sel) { st.color = st.cols[k]; recolorSel(st.color); } // ペンのときは、これから書く色だけを変える
+  else { clearSel(); penIfIdle(); st.color = st.cols[k]; }
   savePrefs(); updateToolbar();
+}, () => { clearSel(); penIfIdle(); st.color = st.cols[k]; savePrefs(); updateToolbar(); openColorPop(b, k); }));
+
+const MORE_COLORS = ['#1b1b1b', '#5c6470', '#a3abb5', '#7a4a21', '#8f1d3a', '#e0262b', '#ff6b6b', '#ff7ab8', '#f08a00', '#ffb000', '#ffd400', '#c9e000',
+  '#6cc12b', '#0f8f45', '#0c5c3a', '#12b5a5', '#19b7ea', '#1f7cf2', '#1f4fd1', '#14296b', '#6a3fd6', '#a046d8', '#d63ad0', '#ffffff'];
+function openColorPop(btn, k) {
+  const put = c => { st.cols[k] = c; st.color = c; savePrefs(); updateToolbar(); };
+  const grid = document.createElement('div');
+  grid.className = 'pop-colors';
+  for (const c of MORE_COLORS) {
+    const b = document.createElement('button');
+    b.className = 'swatch' + (c === st.cols[k] ? ' on' : ''); b.style.setProperty('--c', c); b.setAttribute('aria-label', c);
+    b.onclick = () => { put(c); closePop(); };
+    grid.appendChild(b);
+  }
+  const l = document.createElement('label'), inp = document.createElement('input');
+  l.className = 'btn'; inp.type = 'color'; inp.value = st.cols[k];
+  inp.oninput = () => put(inp.value.toLowerCase());
+  l.append('ほかの色を作る', inp);
+  openPop(btn, 'このボタンの色を変える', grid, l);
+}
+
+const widthKind = () => (WIDTHS[st.tool] ? st.tool : 'pen');
+const width = kind => st.ws[kind][st.wis[kind]];
+widthBtns.forEach((b, k) => {
+  const pick = () => {
+    if (st.tool === 'hand' || (st.tool === 'select' && !st.sel)) st.tool = 'pen';
+    st.wis[widthKind()] = k;
+    savePrefs(); updateToolbar();
+  };
+  pressable(b, pick, () => { pick(); openWidthPop(b, widthKind(), k); });
 });
-document.querySelectorAll('.width').forEach(b => b.onclick = () => { st.wi = +b.dataset.w - 1; savePrefs(); updateToolbar(); });
+function openWidthPop(btn, kind, k) {
+  const { name, def, min, max } = WIDTHS[kind], span = Math.log(max / min);
+  const svg = ink.el('svg', { viewBox: '0 0 260 190', class: 'pop-view' }), row = document.createElement('div'), r = document.createElement('input'), reset = document.createElement('button');
+  row.className = 'pop-row'; r.type = 'range'; r.min = 0; r.max = 1000; r.setAttribute('aria-label', name);
+  const step = d => { const b = document.createElement('button'); b.className = 'btn icon'; b.textContent = d < 0 ? '−' : '＋'; b.setAttribute('aria-label', d < 0 ? '細く' : '太く'); b.onclick = () => { r.value = +r.value + d; r.oninput(); }; return b; };
+  const draw = () => { // 実際に書いたときの大きさで見せる
+    const v = st.ws[kind][k], s = pageScale(currentPage()), c = st.color;
+    svg.textContent = '';
+    if (kind === 'eraser') svg.appendChild(ink.el('circle', { class: 'eraser-ring', cx: 130, cy: 95, r: v }));
+    else if (kind === 'num' || kind === 'text') { const t = ink.el('text', { x: 130, y: 95 + v * s * 0.36, 'text-anchor': 'middle', 'font-size': v * s, fill: c }); t.textContent = kind === 'num' ? '1' : 'あ'; svg.appendChild(t); }
+    else svg.appendChild(ink.el('path', { d: 'M30 115C80 60 110 60 130 95S190 135 230 80', fill: 'none', stroke: c, 'stroke-width': v * s, 'stroke-linecap': 'round', 'stroke-opacity': kind === 'hl' ? 0.38 : 1 }));
+  };
+  r.oninput = () => { st.ws[kind][k] = +(min * Math.exp(r.value / 1000 * span)).toFixed(2); savePrefs(); updateToolbar(); draw(); };
+  const sync = () => { r.value = Math.round(Math.log(st.ws[kind][k] / min) / span * 1000); draw(); };
+  reset.className = 'btn'; reset.textContent = '最初の太さに戻す';
+  reset.onclick = () => { st.ws[kind][k] = def[k]; savePrefs(); updateToolbar(); sync(); };
+  row.append(step(-25), r, step(25));
+  sync();
+  openPop(btn, name, svg, row, reset);
+}
 $('palBtn').onclick = () => { st.palOpen = !st.palOpen; savePrefs(); updateToolbar(); };
 $('numUp').onclick = () => { st.numNext++; updateToolbar(); };
 $('numDown').onclick = () => { st.numNext = Math.max(0, st.numNext - 1); updateToolbar(); };
@@ -632,10 +738,40 @@ function onHandle(e) {
   return Math.hypot(x - b.x - b.w - 4, y - b.y - b.h - 4) * k < 22;
 }
 
-// 映像の丸や音の札を押したら開く（スクロールや線と区別するため、押して離したとき）。「選択」のペンでは、動かせるように開かない
+// 置いたもの（番号・文字・映像・音・登録した記号・取り込んだ小さなスタンプ）は、どの道具でもその上からペンで動かせる。
+// 写真は上に書き込むことが多いので、ペンを止めて押し続けたときだけ動かす
+const isPhoto = it => it.t === 'i' && !it.f && !it.u && (it.ph || Math.min(it.w, it.h) > 60);
+const isPlaced = it => (it.t === 's' ? !!it.g : !isPhoto(it));
+function placedAt(i, x, y, k) {
+  for (const it of [...items(i)].reverse()) {
+    if (!isPlaced(it)) continue;
+    if (it.t !== 's') { if (ink.hit(it, x, y, (it.t === 'i' ? 0 : 4) / k)) return it; continue; }
+    // 記号は、小さければ枠のどこでも、大きければ線の近くだけ（中に書き込めるように）
+    const b = ink.unionBox(items(i).filter(o => o.g === it.g)), m = 4 / k;
+    if (Math.max(b.w, b.h) * k < 70 ? x >= b.x - m && x <= b.x + b.w + m && y >= b.y - m && y <= b.y + b.h + m : ink.hit(it, x, y, 9 / k)) return it;
+  }
+  return null;
+}
+// 動かす・拡大縮小の間は、選んだものの見た目だけを変形する
+function grab(mode) {
+  const svg = st.pageEls[g.i].querySelector('svg.ink');
+  g.mode = mode; g.tool = null; g.box = ink.unionBox(selItems());
+  g.els = [...svg.children].filter(n => st.sel.ids.has(n.dataset.id) || /^sel-/.test(n.getAttribute('class') || ''));
+}
+function grabItem(it) {
+  if (!(st.sel?.page === g.i && st.sel.ids.has(it.id))) setSel(g.i, withGroups(g.i, [it]));
+  g.hold = it;
+  grab('move');
+}
+// ページの外へ出て見えなくならないようにする
+function keepIn(i, b, dx, dy) {
+  const s = st.sizes[i], f = (d, p, w, max) => Math.max(Math.min(0, -p), Math.min(Math.max(0, max - p - w), d));
+  return [f(dx, b.x, b.w, s.w), f(dy, b.y, b.h, s.h)];
+}
+
+// 再生の丸を押したら開く（スクロールや線と区別するため、押して離したとき）
 const mediaAt = e => {
   const n = e.target.closest?.('.media-open');
-  if (st.tool === 'select' && !(e.pointerType === 'touch' && st.penOnly)) return null;
   return n && items(pageAt(n)).find(it => it.id === n.parentNode.dataset.id);
 };
 wrapEl.addEventListener('click', e => { const it = mediaAt(e); if (it) openMedia(it); });
@@ -647,23 +783,21 @@ wrapEl.addEventListener('pointerdown', e => {
   if (i < 0) { clearSel(); return; }
   e.preventDefault();
   closeTextEdit();
-  if (!scaling && st.tool !== 'select') clearSel();
   const [x, y, scale] = toPage(e, i);
+  const held = scaling || st.tool === 'eraser' ? null : placedAt(i, x, y, scale);
+  if (!scaling && !held && st.tool !== 'select') clearSel();
   const svg = st.pageEls[i].querySelector('svg.ink');
-  g = { i, id: e.pointerId, tool: st.tool, x0: x, y0: y, scale, before: ink.clone(items(i)), moved: false };
+  g = { i, id: e.pointerId, pen: e.pointerType !== 'touch', tool: st.tool, from: st.tool, x0: x, y0: y, scale, before: ink.clone(items(i)), moved: false };
   try { wrapEl.setPointerCapture(e.pointerId); } catch (_) { /* 無視 */ }
-  // 動かす・拡大縮小の間は、選んだものの見た目だけを変形する
-  const grab = mode => {
-    g.mode = mode; g.tool = null; g.box = ink.unionBox(selItems());
-    g.els = [...svg.children].filter(n => st.sel.ids.has(n.dataset.id) || /^sel-/.test(n.getAttribute('class') || ''));
-  };
 
   if (scaling) grab('scale');
+  else if (held) grabItem(held);
   else if (st.tool === 'pen' || st.tool === 'hl') {
     const hl = st.tool === 'hl';
-    g.item = { t: 's', id: db.uid(), k: hl ? 'hl' : 'pen', c: st.color, w: (hl ? ink.HL_W : ink.PEN_W)[st.wi], p: [+x.toFixed(2), +y.toFixed(2)] };
+    g.item = { t: 's', id: db.uid(), k: hl ? 'hl' : 'pen', c: st.color, w: width(st.tool), p: [+x.toFixed(2), +y.toFixed(2)] };
     g.el = ink.itemSvg(g.item);
     svg.appendChild(g.el);
+    g.photo = [...items(i)].reverse().find(it => isPhoto(it) && ink.hit(it, x, y, 0));
     Object.assign(g, { hx: e.clientX, hy: e.clientY, still: performance.now(), press: e.pressure });
     g.timer = setInterval(checkHold, 50);
   } else if (st.tool === 'eraser') {
@@ -682,6 +816,12 @@ wrapEl.addEventListener('pointerdown', e => {
 // 線を引いたままペンを止めるか、止めて強く押すと、きれいな図形に直す
 const HOLD_MS = 550, PRESS_MS = 150, PRESS = 0.8;
 function checkHold() {
+  if (g?.photo && g.item && !g.moved && performance.now() - g.still > 450) { // 写真の上で押し続けた
+    clearInterval(g.timer);
+    g.el.remove(); g.item = null;
+    grabItem(g.photo);
+    return;
+  }
   if (!g?.item || g.snapped || !g.moved) return;
   const wait = performance.now() - g.still, hard = g.press >= PRESS;
   if (wait < (hard ? PRESS_MS : HOLD_MS)) return;
@@ -718,7 +858,8 @@ wrapEl.addEventListener('pointermove', e => {
     for (let k = 0; k < g.poly.length; k += 2) d += `${k ? 'L' : 'M'}${g.poly[k].toFixed(1)} ${g.poly[k + 1].toFixed(1)}`;
     g.el.setAttribute('d', d + 'Z');
   } else if (g.mode === 'move') {
-    for (const n of g.els) n.setAttribute('transform', `translate(${g.x - g.x0} ${g.y - g.y0})`);
+    g.d = keepIn(g.i, g.box, g.x - g.x0, g.y - g.y0);
+    if (g.moved) for (const n of g.els) n.setAttribute('transform', `translate(${g.d[0]} ${g.d[1]})`);
   } else if (g.mode === 'scale') {
     const { x: ax, y: ay } = g.box, vx = g.x0 - ax, vy = g.y0 - ay;
     const f = ((g.x - ax) * vx + (g.y - ay) * vy) / (vx * vx + vy * vy);
@@ -742,26 +883,31 @@ function endGesture(e, cancel) {
   } else if (g.mode === 'move' || g.mode === 'scale') {
     if (g.moved && !cancel) {
       for (const it of selItems()) {
-        if (g.mode === 'move') ink.moveItem(it, g.x - g.x0, g.y - g.y0);
+        if (g.mode === 'move') ink.moveItem(it, ...g.d);
         else ink.scaleItem(it, g.box.x, g.box.y, g.f);
       }
       commit(i, g.before);
     }
     drawPage(i);
+    if (!g.moved && !cancel && g.from === 'text' && g.hold?.t === 'x') { // 文字の道具で軽く触れたら書き直す
+      const it = g.hold;
+      g = null;
+      clearSel(); openTextEdit(i, it, true);
+      return;
+    }
   } else if (g.mode === 'lasso') {
     g.el.remove();
     const hits = cancel ? [] : g.moved ? items(i).filter(it => ink.inLasso(it, g.poly))
       : [...items(i)].reverse().filter(it => ink.hit(it, x, y, 6 / g.scale)).slice(0, 1);
     setSel(i, withGroups(i, hits));
   } else if (g.tool === 'num' && !cancel) {
-    const it = { t: 'n', id: db.uid(), x: +x.toFixed(2), y: +y.toFixed(2), n: String(st.numNext), c: st.color, s: ink.NUM_S[st.wi] };
+    const it = { t: 'n', id: db.uid(), x: +x.toFixed(2), y: +y.toFixed(2), n: String(st.numNext), c: st.color, s: width('num') };
     items(i).push(it);
     drawPage(i); commit(i, g.before);
     if (typeof st.numNext === 'number' || /^\d+$/.test(st.numNext)) st.numNext = +st.numNext + 1;
     updateToolbar();
   } else if (g.tool === 'text' && !cancel) {
-    const hitIt = [...items(i)].reverse().find(it => it.t === 'x' && ink.hit(it, x, y, 4));
-    openTextEdit(i, hitIt || { t: 'x', id: db.uid(), x: +x.toFixed(2), y: +(y - ink.TEXT_S[st.wi] * 0.7).toFixed(2), v: '', c: st.color, s: ink.TEXT_S[st.wi] }, !!hitIt);
+    openTextEdit(i, { t: 'x', id: db.uid(), x: +x.toFixed(2), y: +(y - width('text') * 0.7).toFixed(2), v: '', c: st.color, s: width('text') }, false);
   }
   g = null;
 }
@@ -769,9 +915,8 @@ wrapEl.addEventListener('pointerup', e => endGesture(e, false));
 wrapEl.addEventListener('pointercancel', e => endGesture(e, true));
 
 // 線は、こすった部分だけ消す。番号と文字は触れたら1つずつ消す
-const ERASER = [6, 12, 24]; // 画面上の半径（太さのボタンで選ぶ）
 function eraseAt(i, x, y, scale) {
-  const r = ERASER[st.wi] / scale;
+  const r = width('eraser') / scale;
   const ax = g.x ?? g.x0, ay = g.y ?? g.y0; // 速く動かしても飛び越えないよう、前の位置からつなぐ
   let changed = false;
   const keep = [];
@@ -797,41 +942,49 @@ function eraseAt(i, x, y, scale) {
   st.pageEls[i].querySelector('svg.ink').appendChild(g.ring);
 }
 
-// iPad：Apple Pencil で触ったときはスクロールさせない。指2本はピンチで拡大縮小
-let pinch = null;
+// iPad：Apple Pencil で触ったときはスクロールさせない。指2本は、つまんで拡大縮小しながら動かす
+let pinch = null, pinchRaf = 0;
+const isPen = t => t.touchType === 'stylus';
+const mid = ([a, b]) => ({ x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2, d: Math.max(20, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)) });
+// 指の真ん中にある場所が、指についてくるように見せる（その間にブラウザがスクロールしても合う）
+function drawPinch() {
+  pinchRaf = 0;
+  if (!pinch) return;
+  const r = wrapEl.getBoundingClientRect(), n = st.inner, { m, k, lx, ly } = pinch;
+  n.style.transform = `translate(${m.x - r.left + wrapEl.scrollLeft - n.offsetLeft - lx * k}px, ${m.y - r.top + wrapEl.scrollTop - n.offsetTop - ly * k}px) scale(${k})`;
+}
+function endPinch() {
+  cancelAnimationFrame(pinchRaf);
+  drawPinch();
+  const { k, m, z0 } = pinch;
+  pinch = null;
+  setZoom(z0 * k, m.x, m.y);
+}
 wrapEl.addEventListener('touchstart', e => {
-  if (e.touches.length === 2) {
-    const [a, b] = e.touches;
-    pinch = { d0: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), cx: (a.clientX + b.clientX) / 2, cy: (a.clientY + b.clientY) / 2, z0: st.zoom, k: 1 };
-    if (g && g.item) { clearInterval(g.timer); g.el.remove(); g = null; }
+  if (g?.pen) { e.preventDefault(); return; } // 書いている間に手のひらが触れても動かさない
+  if (e.touches.length === 2 && ![...e.touches].some(isPen)) {
+    const m = mid(e.touches), r = st.inner.getBoundingClientRect();
+    if (g) endGesture({ pointerId: g.id, clientX: m.x, clientY: m.y }, true); // 指で書き始めていた線はやめる
+    pinch = { d0: m.d, m, z0: st.zoom, k: 1, lx: m.x - r.left, ly: m.y - r.top };
     e.preventDefault();
     return;
   }
-  if (st.tool === 'hand' || e.target.closest?.('.add-page') || (st.tool !== 'select' && e.target.closest?.('.media-open'))) return;
-  const stylus = [...e.touches].some(t => t.touchType === 'stylus');
-  if (stylus || !st.penOnly) e.preventDefault();
+  if (st.tool === 'hand' || e.target.closest?.('.add-page') || e.target.closest?.('.media-open')) return;
+  if ([...e.touches].some(isPen) || !st.penOnly) e.preventDefault();
 }, { passive: false });
 wrapEl.addEventListener('touchmove', e => {
-  if (pinch && e.touches.length === 2) {
-    const [a, b] = e.touches;
-    pinch.k = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / pinch.d0;
-    const r = wrapEl.getBoundingClientRect();
-    st.inner.style.transformOrigin = `${wrapEl.scrollLeft + pinch.cx - r.left}px ${wrapEl.scrollTop + pinch.cy - r.top}px`;
-    st.inner.style.transform = `scale(${pinch.k})`;
+  if (pinch && e.touches.length >= 2) {
+    pinch.m = mid(e.touches);
+    pinch.k = clampZoom(pinch.z0 * pinch.m.d / pinch.d0) / pinch.z0;
+    pinchRaf ||= requestAnimationFrame(drawPinch);
     e.preventDefault();
     return;
   }
-  if (st.tool === 'hand' || e.target.closest?.('.add-page') || (st.tool !== 'select' && e.target.closest?.('.media-open'))) return;
-  const stylus = [...e.touches].some(t => t.touchType === 'stylus');
-  if (stylus || !st.penOnly) e.preventDefault();
+  if (g?.pen) { e.preventDefault(); return; }
+  if (st.tool === 'hand' || e.target.closest?.('.add-page') || e.target.closest?.('.media-open')) return;
+  if ([...e.touches].some(isPen) || !st.penOnly) e.preventDefault();
 }, { passive: false });
-wrapEl.addEventListener('touchend', e => {
-  if (pinch && e.touches.length < 2) {
-    st.inner.style.transform = '';
-    const p = pinch; pinch = null;
-    if (Math.abs(p.k - 1) > 0.03) setZoom(p.z0 * p.k, p.cx, p.cy);
-  }
-});
+for (const n of ['touchend', 'touchcancel']) wrapEl.addEventListener(n, e => { if (pinch && e.touches.length < 2) endPinch(); });
 // Safari のページ全体の拡大を止める
 document.addEventListener('gesturestart', e => e.preventDefault());
 // トラックパッド・マウスでの Ctrl＋ホイール拡大
@@ -885,7 +1038,7 @@ $('menuBtn').onclick = e => { e.stopPropagation(); $('menu').hidden = !$('menu')
 document.addEventListener('pointerdown', e => { if (!$('menu').hidden && !e.target.closest('#menu, #menuBtn')) $('menu').hidden = true; });
 $('back').onclick = async () => {
   closeTextEdit();
-  stopSound();
+  stopSound(); closePlayer(); closePop();
   if (st.doc?.kind === 'note') { try { st.doc.thumb = await noteThumb(); } catch (e) { console.error(e); } }
   await saveNow(); st.doc = null; st.pdf?.destroy?.(); st.pdf = null; io?.disconnect(); $('pages').textContent = ''; renderHome(); };
 $('mRename').onclick = async () => {
@@ -1436,7 +1589,7 @@ function dropAt(cx, cy) {
 }
 function dropQ(cx, cy, size) {
   const at = dropAt(cx, cy);
-  if (at) addItems(at.i, [{ t: 'n', q: 1, id: db.uid(), x: +at.x.toFixed(2), y: +at.y.toFixed(2), n: 'Q', c: st.color, s: 18 * size, m: '', ms: '' }]);
+  if (at) addItems(at.i, [{ t: 'n', q: 1, id: db.uid(), x: +at.x.toFixed(2), y: +at.y.toFixed(2), n: 'Q', c: st.hues.pen, s: 18 * size, m: '', ms: '' }]);
 }
 
 let ql = null; // 開いている Qリストの行: [{ q, i, near, print, inp }]
@@ -1705,7 +1858,7 @@ async function addMediaUrl(id) {
   if (m) mediaUrls.set(id, URL.createObjectURL(m.blob));
 }
 async function loadMediaUrls() {
-  stopSound();
+  stopSound(); closePlayer();
   const ids = new Set(Object.values(st.notes.pages).flat().map(it => it.f).filter(Boolean));
   for (const [id, url] of mediaUrls) if (!ids.has(id) && !st.clip?.items.some(it => it.f === id)) { URL.revokeObjectURL(url); mediaUrls.delete(id); }
   for (const id of ids) await addMediaUrl(id);
@@ -1767,36 +1920,53 @@ async function dropSound(cx, cy, size) {
   } catch (err) { say(err.message); }
 }
 
+// 映像は左上の小さな窓で再生する。開いたまま書き込める
+function placePlayer() {
+  if ($('player').hidden) return;
+  const bar = document.querySelector('.screen:not([hidden]) .bar');
+  $('player').style.top = `${(bar?.getBoundingClientRect().bottom || 0) + 10}px`;
+}
+window.addEventListener('resize', placePlayer);
+function closePlayer() {
+  const v = $('playerBody').querySelector('video');
+  if (v) { v.onerror = null; v.pause(); v.removeAttribute('src'); v.load(); }
+  $('playerBody').textContent = '';
+  $('player').hidden = true;
+}
+$('playerClose').onclick = closePlayer;
+function openPlayer(title, ...nodes) {
+  closePlayer();
+  $('playerTitle').textContent = title;
+  $('playerBody').append(...nodes);
+  $('player').hidden = false;
+  placePlayer();
+}
+
 function openMedia(it) {
-  if (it.f && it.ft === 'a') { toggleSound(it); return; }
+  if (it.f && it.ft === 'a') { $('playerBody').querySelector('video')?.pause(); toggleSound(it); return; }
   stopSound();
   if (it.f) {
     const url = mediaUrls.get(it.f), v = document.createElement('video');
     if (!url) { say('この動画は、iPadの中に見つかりませんでした。入れ直してください。'); return; }
     Object.assign(v, { className: 'clip', controls: true, playsInline: true, src: url });
     v.setAttribute('playsinline', '');
-    v.onerror = () => { if (v.getAttribute('src')) st.closeDlg('bad'); };
-    const closed = ask(it.fn || '動画', [{ label: '閉じる', value: true, primary: true }], { body: v });
+    v.onerror = () => { closePlayer(); say('この動画は再生できませんでした。MP4（H.264）に変えて試してください。'); };
+    openPlayer(it.fn || '動画', v);
     v.play().catch(() => { /* 自動で始まらないときは、再生ボタンを押してもらう */ });
-    closed.then(r => {
-      v.pause(); v.removeAttribute('src'); v.load(); $('dlgBody').textContent = '';
-      if (r === 'bad') say('この動画は再生できませんでした。MP4（H.264）に変えて試してください。');
-    });
     return;
   }
   const u = toUrl(it.u);
   if (!u) return;
-  const p = player(u), body = document.createElement('div'), a = document.createElement('a');
+  const p = player(u), body = [], a = document.createElement('a');
   if (p) {
     const f = document.createElement(p.kind === 'video' ? 'video' : 'iframe');
     f.className = 'clip';
     if (p.kind === 'video') { f.controls = true; f.playsInline = true; } else { f.allow = 'fullscreen; picture-in-picture; encrypted-media'; f.allowFullscreen = true; f.referrerPolicy = 'strict-origin-when-cross-origin'; }
     f.src = p.src;
-    body.appendChild(f);
+    body.push(f);
   }
   a.className = 'open-link'; a.href = u; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = `ブラウザで開く：${u}`;
-  body.appendChild(a);
-  ask(p ? '映像' : 'リンク', [{ label: '閉じる', value: true, primary: true }], { body }).then(() => { $('dlgBody').textContent = ''; }); // 再生を止める
+  openPlayer(p ? '映像' : 'リンク', ...body, a);
 }
 
 // ---------------- 起動 ----------------
@@ -1808,14 +1978,14 @@ initPalette({
     { label: '映像', title: '台本の四角に、スクショ・動画・リンクを入れる', w: () => 64, h: () => 36, drop: dropMedia },
     { label: '音', title: '音楽や効果音を置く', w: s => 60 * s, h: s => 18 * s, drop: dropSound },
   ],
-  color: () => st.color,
+  color: () => st.hues.pen,
   pageScale: () => pageScale(currentPage()),
   drop(lines, cx, cy) {
     const page = document.elementFromPoint(cx, cy)?.closest('.page');
     if (!page) return;
     const i = +page.dataset.i, [x, y] = toPage({ clientX: cx, clientY: cy }, i), gid = db.uid();
     closeTextEdit();
-    addItems(i, lines.map(p => ({ t: 's', id: db.uid(), k: 'pen', c: st.color, w: ink.PEN_W[st.wi], p: p.map((v, k) => +(v + (k % 2 ? y : x)).toFixed(2)), ...(lines.length > 1 ? { g: gid } : {}) })));
+    addItems(i, lines.map(p => ({ t: 's', id: db.uid(), k: 'pen', c: st.hues.pen, w: width('pen'), p: p.map((v, k) => +(v + (k % 2 ? y : x)).toFixed(2)), g: gid })));
   },
 }).catch(console.error);
 db.persist();
