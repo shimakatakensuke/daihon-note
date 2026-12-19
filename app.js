@@ -944,32 +944,49 @@ function endGesture(e, cancel) {
 wrapEl.addEventListener('pointerup', e => endGesture(e, false));
 wrapEl.addEventListener('pointercancel', e => endGesture(e, true));
 
-// 線は、こすった部分だけ消す。番号と文字は触れたら1つずつ消す
+// 線は、こすった部分だけ消す。番号と文字は触れたら1つずつ消す。
+// ペンは1秒に何百回も動くので、ページ全体は描き直さず、変わったものだけを入れ替える
 function eraseAt(i, x, y, scale) {
   const r = width('eraser') / scale;
   const ax = g.x ?? g.x0, ay = g.y ?? g.y0; // 速く動かしても飛び越えないよう、前の位置からつなぐ
-  let changed = false;
+  const svg = st.pageEls[i].querySelector('svg.ink');
+  g.nodes ||= new Map([...svg.children].filter(n => n.dataset.id).map(n => [n.dataset.id, n]));
+  g.boxes ||= new Map();
+  let changed = false, lost = false;
   const keep = [];
+  const swap = (it, list) => { // 画面の絵も、それだけ入れ替える
+    changed = true;
+    const old = g.nodes.get(it.id), now = list.map(ink.itemSvg);
+    if (!old?.isConnected) { lost = true; return; }
+    old.replaceWith(...now);
+    g.nodes.delete(it.id); g.boxes.delete(it.id);
+    list.forEach((v, n) => g.nodes.set(v.id, now[n]));
+  };
   for (const it of items(i)) {
     if (it.t === 's') {
-      const rest = ink.eraseStroke(it, ax, ay, x, y, r);
+      let b = g.boxes.get(it.id);
+      if (!b) g.boxes.set(it.id, b = ink.bbox(it));
+      const rest = ink.eraseStroke(it, ax, ay, x, y, r, b)?.map(p => ({ ...it, id: db.uid(), p }));
       if (!rest) { keep.push(it); continue; }
-      changed = true;
-      for (const p of rest) keep.push({ ...it, id: db.uid(), p });
+      keep.push(...rest); swap(it, rest);
     } else if (it.t === 'i' && (it.ph || Math.min(it.w, it.h) > 60)) {
       keep.push(it); // 写真の上の線をこすっても、写真は消さない（写真は「選択」から削除）
-    } else if (ink.hit(it, x, y, r)) changed = true;
+    } else if (ink.hit(it, x, y, r)) swap(it, []);
     else keep.push(it);
   }
   if (changed) {
     st.notes.pages[i] = keep;
     g.erased = true;
-    drawPage(i);
+    if (lost) { drawPage(i); g.nodes = null; }
   }
   // 消しゴムの大きさを見せる
-  g.ring ||= ink.el('circle', { class: 'eraser-ring' });
-  g.ring.setAttribute('cx', x); g.ring.setAttribute('cy', y); g.ring.setAttribute('r', r);
-  st.pageEls[i].querySelector('svg.ink').appendChild(g.ring);
+  if (!g.ring) { // 書き込みとは別に重ねる（動かしても、書き込みを塗り直さずに済む）
+    g.ring = document.createElement('div');
+    g.ring.className = 'eraser-dot';
+    g.ring.style.width = g.ring.style.height = `${r * scale * 2}px`;
+    st.pageEls[i].appendChild(g.ring);
+  }
+  g.ring.style.transform = `translate(${(x - r) * scale}px, ${(y - r) * scale}px)`;
 }
 
 // iPad：Apple Pencil で触ったときはスクロールさせない。指2本は、つまんで拡大縮小しながら動かす

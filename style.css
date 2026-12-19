@@ -147,7 +147,7 @@ svg.ink .warn-box { fill: none; stroke: var(--warn); stroke-width: 2; stroke-das
 
 .page-ind { min-width: 62px; padding: 0 4px; font-size: 15px; font-variant-numeric: tabular-nums; }
 
-svg.ink .eraser-ring { fill: rgba(255,255,255,.35); stroke: #555; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.eraser-dot { position: absolute; left: 0; top: 0; border: 1.5px solid #555; border-radius: 50%; background: rgba(255,255,255,.35); pointer-events: none; will-change: transform; }
 svg.ink .sel-handle { fill: #fff; stroke: #2f7cf6; stroke-width: 3; vector-effect: non-scaling-stroke; }
 
 /* いつも使う記号（右端に、上から並べる） */
