@@ -20,7 +20,7 @@ export async function usedMedia(vids) {
 }
 
 // vids に入っている版だけを書き出す。動画と音は中身を入れず、番号・名前・大きさだけを書き込みに残す
-export async function packDoc(doc, vids) {
+export async function packDoc(doc, vids, name = doc.name) {
   const size = new Map((await usedMedia(vids)).map(m => [m.f, m.fz]));
   const vs = doc.versions.filter(v => vids.includes(v.vid));
   const pdfs = [];
@@ -33,7 +33,7 @@ export async function packDoc(doc, vids) {
     versions.push({ label: v.label, date: v.date, hide: !!v.hide, from: from < 0 ? null : from, notes, pdfLen: pdf.byteLength });
   }
   const current = Math.max(0, vs.findIndex(v => v.vid === doc.current));
-  const head = new TextEncoder().encode(JSON.stringify({ name: doc.name, kind: doc.kind, paper: doc.paper, current, versions }));
+  const head = new TextEncoder().encode(JSON.stringify({ name, kind: doc.kind, paper: doc.paper, current, versions }));
   const len = new Uint8Array(4);
   new DataView(len.buffer).setUint32(0, head.length, true);
   return new Blob([MAGIC, len, head, ...pdfs], { type: 'application/octet-stream' });
@@ -63,6 +63,7 @@ function cleanItem(it, media) {
     if (!Array.isArray(it.p) || it.p.length < 2 || it.p.length % 2 || !it.p.every(num) || !pos(it.w)) return null;
     return { t: 's', id, k: it.k === 'hl' ? 'hl' : 'pen', c, w: it.w, p: it.p, ...g };
   }
+  if (it.t === 'b') return [it.x, it.y].every(num) && pos(it.w) && pos(it.h) ? { t: 'b', id, x: it.x, y: it.y, w: it.w, h: it.h, c, ...g } : null;
   if (![it.x, it.y].every(num) || !pos(it.s)) return null;
   if (it.t === 'n') return { t: 'n', id, x: it.x, y: it.y, n: str(it.n, 100), c, s: it.s, ...(it.q ? { q: 1, m: str(it.m, 1000), ms: str(it.ms, 60) } : it.a ? { a: 1 } : {}), ...g };
   if (it.t === 'x') return { t: 'x', id, x: it.x, y: it.y, v: str(it.v, 20000), c, s: it.s, ...g };

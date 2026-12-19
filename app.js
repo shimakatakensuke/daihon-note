@@ -9,6 +9,8 @@ import { initPalette, recolorPalette } from './palette.js';
 import { openOverview, closeOverview } from './overview.js';
 import * as cue from './q.js';
 import { initCalc } from './calc.js';
+import { findWords } from './mark.js';
+import { makeZip, readZip, isZip } from './zip.js';
 import { loadOcr, ocrSaved, readInk, readPrint, shapeOf, shapeDist } from './ocr.js';
 import { findBox, fitIn, freeBox, overlaps, shot, toUrl, player, linkImage, card, soundCard, mediaType, sizeText } from './media.js';
 
@@ -82,12 +84,13 @@ function loadPrefs() {
       st.ws[k] = w.def.map((d, n) => { const v = p.ws?.[k]?.[n]; return v >= w.min && v <= w.max ? v : d; });
       st.wis[k] = [0, 1, 2].includes(p.wis?.[k]) ? p.wis[k] : [0, 1, 2].includes(p.wi) ? p.wi : 1;
     }
+    st.markCol = hex(p.markCol, null);
     st.saveTo = ['share', 'dl', 'dir'].includes(p.saveTo) ? p.saveTo : null;
     Object.assign(st, { tool: WIDTHS[p.tool] || ['select', 'hand'].includes(p.tool) ? p.tool : 'pen', penOnly: p.penOnly ?? true, palOpen: p.palOpen ?? true });
   }
 }
 function savePrefs() {
-  try { localStorage.setItem('daihon-prefs', JSON.stringify({ tool: st.tool, cols: st.cols, hues: st.hues, ws: st.ws, wis: st.wis, penOnly: st.penOnly, palOpen: st.palOpen, saveTo: st.saveTo })); } catch (e) { /* 使えない環境 */ }
+  try { localStorage.setItem('daihon-prefs', JSON.stringify({ tool: st.tool, cols: st.cols, hues: st.hues, ws: st.ws, wis: st.wis, penOnly: st.penOnly, palOpen: st.palOpen, saveTo: st.saveTo, markCol: st.markCol })); } catch (e) { /* 使えない環境 */ }
 }
 
 // ---------------- ホーム ----------------
@@ -140,12 +143,27 @@ async function importNotes(pdf, onProg) {
   return pages;
 }
 
-$('openPdf').onchange = async e => {
-  const f = e.target.files[0];
+// ファイルから読み込む：台本ノート用ファイル・PDF は新しい台本として開き、動画・音（zip も）は開いている台本につなぐ。まとめて選んでもよい
+for (const id of ['openPdf', 'mOpen']) $(id).onchange = async e => {
+  const files = [...e.target.files], here = id === 'mOpen';
   e.target.value = '';
-  if (!f) return;
+  $('menu').hidden = true;
+  if (!files.length) return;
   try {
-    if (await isBundle(f)) { await openBundle(f); return; }
+    let f = null;
+    const media = [];
+    for (const v of files) {
+      if (await isZip(v) || mediaType(v)) media.push(v);
+      else if (!f && (await isBundle(v) || v.type === 'application/pdf' || /\.pdf$/i.test(v.name))) f = v;
+      else { say(f ? '台本は、1つずつ読み込んでください。' : `「${v.name}」は読み込めません。\n読み込めるのは、保存した台本（.daihon）、PDF、動画・音、メディアの zip です。`); return; }
+    }
+    if (here) { closeTextEdit(); await saveNow(); }
+    if (!f) {
+      if (here) await mediaDialog('', media);
+      else say('動画・音や zip だけでは、どの台本のものか分かりません。\n保存した台本（.daihon）も一緒に選ぶか、先に台本を開いてから、メニューの「ファイルから読み込む」で選んでください。');
+      return;
+    }
+    if (await isBundle(f)) { await openBundle(f, media); return; }
     busy('PDFを読み込んでいます…', 0);
     const buf = await f.arrayBuffer();
     const pdf = await openPdf(buf);
@@ -227,7 +245,7 @@ async function noteThumb() {
 }
 
 // 台本ノート用ファイルを、新しい台本として開く
-async function openBundle(f) {
+async function openBundle(f, media = []) {
   busy('台本を読み込んでいます…', 0.3);
   const { doc, pdf, dropped } = await unpackDoc(f, async buf => {
     const p = await openPdf(buf);
@@ -242,7 +260,7 @@ async function openBundle(f) {
   busy(false);
   await openDoc(doc.id);
   if (dropped) await ask(`読み取れない書き込みが ${dropped} 件あり、取り除きました。`, [{ label: 'OK', value: true, primary: true }]);
-  if ((await usedMedia(doc.versions.map(v => v.vid))).some(m => !m.have)) mediaDialog('この台本では、動画や音を使っています。\n別に受け取ったファイルを選ぶと、名前で自動的につながり、再生できるようになります。');
+  if ((await usedMedia(doc.versions.map(v => v.vid))).some(m => !m.have)) mediaDialog('この台本では、動画や音を使っています。\nメディアの zip を選ぶと、再生できるようになります。', media.length ? media : null);
 }
 
 // ---------------- 台本ビュー ----------------
@@ -527,6 +545,7 @@ document.addEventListener('pointerdown', e => { if (popBtn && !e.target.closest(
 const swatches = [...document.querySelectorAll('.swatch')], widthBtns = [...document.querySelectorAll('.width')];
 const penIfIdle = () => { if (['eraser', 'hand', 'select'].includes(st.tool)) st.tool = 'pen'; };
 swatches.forEach((b, k) => pressable(b, () => {
+  if (st.sel && selItems().every(it => it.t === 'b')) { st.markCol = st.cols[k]; recolorSel(st.markCol); savePrefs(); recolorPalette(); return; } // 囲みは、どの道具のときも色を変えられる。次の囲みも同じ色になる
   if (st.tool === 'select' && st.sel) { st.color = st.cols[k]; recolorSel(st.color); } // ペンのときは、これから書く色だけを変える
   else { clearSel(); penIfIdle(); st.color = st.cols[k]; }
   savePrefs(); updateToolbar();
@@ -730,15 +749,15 @@ function onHandle(e) {
 }
 
 // 置いたもの（番号・文字・映像・音・登録した記号・取り込んだ小さなスタンプ）は、どの道具でもその上からペンで動かせる。
-// 写真は上に書き込むことが多いので、ペンを止めて押し続けたときだけ動かす
-const isPhoto = it => it.t === 'i' && !it.f && !it.u && (it.ph || Math.min(it.w, it.h) > 60);
-const isPlaced = it => (it.t === 's' ? !!it.g : !isPhoto(it));
+// 大きな写真（ページの3分の1より大きいもの）は上に書き込むことが多いので、ペンを止めて押し続けたときだけ動かす
+const isPhoto = (it, i) => it.t === 'i' && !it.f && !it.u && (it.ph ? it.w * it.h > st.sizes[i].w * st.sizes[i].h * 0.35 : Math.min(it.w, it.h) > 60);
+const isPlaced = (it, i) => (it.t === 's' ? !!it.g : !isPhoto(it, i));
 function placedAt(i, x, y, k) {
   for (const it of [...items(i)].reverse()) {
-    if (!isPlaced(it)) continue;
-    if (it.t !== 's') { if (ink.hit(it, x, y, (it.t === 'i' ? 0 : 4) / k)) return it; continue; }
-    // 記号は、小さければ枠のどこでも、大きければ線の近くだけ（中に書き込めるように）
-    const b = ink.unionBox(items(i).filter(o => o.g === it.g)), m = 4 / k;
+    if (!isPlaced(it, i)) continue;
+    if (it.t !== 's' && it.t !== 'b') { if (ink.hit(it, x, y, (it.t === 'i' ? 0 : 4) / k)) return it; continue; }
+    // 記号と囲みは、小さければ枠のどこでも、大きければ線の近くだけ（中に書き込めるように）
+    const b = ink.unionBox(it.g ? items(i).filter(o => o.g === it.g) : [it]), m = 4 / k;
     if (Math.max(b.w, b.h) * k < 70 ? x >= b.x - m && x <= b.x + b.w + m && y >= b.y - m && y <= b.y + b.h + m : ink.hit(it, x, y, 9 / k)) return it;
   }
   return null;
@@ -746,7 +765,7 @@ function placedAt(i, x, y, k) {
 // 動かす・拡大縮小の間は、選んだものの見た目だけを変形する
 function grab(mode) {
   const svg = st.pageEls[g.i].querySelector('svg.ink');
-  g.mode = mode; g.tool = null; g.box = ink.unionBox(selItems());
+  g.mode = mode; g.tool = null; g.box = ink.unionBox(selItems()); g.free = selItems().every(it => it.t === 'b'); // 囲みだけなら、縦と横を別々に変えられる
   g.els = [...svg.children].filter(n => st.sel.ids.has(n.dataset.id) || /^sel-/.test(n.getAttribute('class') || ''));
 }
 function grabItem(it) {
@@ -797,7 +816,7 @@ wrapEl.addEventListener('pointerdown', e => {
     g.item = { t: 's', id: db.uid(), k: hl ? 'hl' : 'pen', c: st.color, w: width(st.tool), p: [+x.toFixed(2), +y.toFixed(2)] };
     g.el = ink.itemSvg(g.item);
     svg.appendChild(g.el);
-    g.photo = [...items(i)].reverse().find(it => isPhoto(it) && ink.hit(it, x, y, 0));
+    g.photo = [...items(i)].reverse().find(it => isPhoto(it, i) && ink.hit(it, x, y, 0));
     Object.assign(g, { hx: e.clientX, hy: e.clientY, still: performance.now(), press: e.pressure });
     g.timer = setInterval(checkHold, 50);
   } else if (st.tool === 'eraser') {
@@ -865,7 +884,9 @@ wrapEl.addEventListener('pointermove', e => {
     const f = ((g.x - ax) * vx + (g.y - ay) * vy) / (vx * vx + vy * vy);
     const most = Math.max(g.box.w, g.box.h, 1);
     g.f = Math.max(6 / most, Math.min(3000 / most, f)); // 小さすぎ・大きすぎを防ぐ
-    for (const n of g.els) n.setAttribute('transform', `translate(${ax} ${ay}) scale(${g.f}) translate(${-ax} ${-ay})`);
+    const side = (d, w) => Math.max(6, Math.min(3000, w + d)) / w;
+    g.fx = g.free ? side(g.x - g.x0, g.box.w) : g.f; g.fy = g.free ? side(g.y - g.y0, g.box.h) : g.f;
+    for (const n of g.els) n.setAttribute('transform', `translate(${ax} ${ay}) scale(${g.fx} ${g.fy}) translate(${-ax} ${-ay})`);
   }
 }, { passive: false });
 
@@ -884,7 +905,7 @@ function endGesture(e, cancel) {
     if (g.moved && !cancel) {
       for (const it of selItems()) {
         if (g.mode === 'move') ink.moveItem(it, ...g.d);
-        else ink.scaleItem(it, g.box.x, g.box.y, g.f);
+        else if (g.free) { it.x = g.box.x + (it.x - g.box.x) * g.fx; it.y = g.box.y + (it.y - g.box.y) * g.fy; it.w *= g.fx; it.h *= g.fy; } else ink.scaleItem(it, g.box.x, g.box.y, g.f);
       }
       commit(i, g.before);
     }
@@ -1134,32 +1155,6 @@ $('mExport').onclick = async () => {
   }
 };
 
-$('mBundle').onclick = async () => {
-  $('menu').hidden = true;
-  closeTextEdit();
-  await saveNow();
-  const n = st.doc.versions.length;
-  const mode = await ask('台本ノート用ファイルを作ります。\n台本のPDFと書き込みが入り、番号や文字もそのまま編集できます。受け取った人は、台本ノートの「台本を開く」で開きます。\n動画や音は入りません。メニューの「動画・音のファイル」から、別に渡してください。'
-    + (n > 1 ? `\n\nこの台本には ${n} つの版があります。前の版も一緒に入れますか？` : ''), [
-    { label: 'やめる', value: null },
-    ...(n > 1 ? [{ label: '全部の版', value: 'all' }] : []),
-    { label: n > 1 ? '今の版だけ' : '作る', value: 'cur', primary: true },
-  ]);
-  if (!mode) return;
-  try {
-    const vids = mode === 'all' ? st.doc.versions.map(v => v.vid) : [st.ver.vid];
-    busy('ファイルを作っています…', 0.5);
-    const blob = await packDoc(st.doc, vids);
-    busy(false);
-    const name = `${st.doc.name}.daihon`.replace(/[\\/:*?"<>|]/g, '_');
-    await offerFile(new File([blob], name, { type: 'application/octet-stream' }));
-  } catch (err) {
-    busy(false);
-    console.error(err);
-    say('ファイルを作れませんでした。\n' + (err?.message || err));
-  }
-};
-
 // ---- 保存ボタン：台本と書き込み（全部の版。動画と音の中身は入れない）を、決めた保存先へ1つのファイルで保存する ----
 const canDir = 'showDirectoryPicker' in window; // PC の Chrome・Edge など。iPad の Safari は、アプリがフォルダを覚えることができない
 async function chooseSaveTo() {
@@ -1186,27 +1181,31 @@ async function chooseSaveTo() {
 }
 $('mSaveTo').onclick = async () => { $('menu').hidden = true; if (await chooseSaveTo()) toast('保存先を決めました'); };
 
+const safeName = v => v.replace(/[\\/:*?"<>|]/g, '_');
 let saving = false;
-$('saveBtn').onclick = async () => {
+// title: ファイルの名前（中の台本の名前も同じになる）、vids: 入れる版
+async function saveFile(title, vids) {
   if (saving) return;
   saving = true;
   try {
     closeTextEdit();
     if (!(st.saveTo && (st.saveTo !== 'dir' || canDir)) && !await chooseSaveTo()) return;
+    const name = safeName(`${title}.daihon`);
     let dir = null;
     if (st.saveTo === 'dir') {
       dir = await db.getSaveDir();
       if (!dir || await dir.requestPermission({ mode: 'readwrite' }) !== 'granted') { say('保存先のフォルダを使えませんでした。メニューの「保存先を決める」で選び直してください。'); return; }
+      // この台本から保存したものでない同じ名前のファイルは、だまって上書きしない
+      if (st.doc.savedAs !== name && await dir.getFileHandle(name).then(() => true, () => false)
+        && !await ask(`「${dir.name}」に「${name}」がもうあります。上書きしますか？\n前の中身は元に戻せません。`, [{ label: 'やめる', value: false }, { label: '上書きする', value: true, primary: true }])) return;
     }
     busy('保存しています…', 0.5);
     await saveNow();
-    const vids = st.doc.versions.map(v => v.vid), blob = await packDoc(st.doc, vids);
-    const d = new Date(), two = n => String(n).padStart(2, '0');
-    const name = `${st.doc.name}_${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}_${two(d.getHours())}${two(d.getMinutes())}.daihon`.replace(/[\\/:*?"<>|]/g, '_');
-    const file = new File([blob], name, { type: 'application/octet-stream' });
+    const file = new File([await packDoc(st.doc, vids || st.doc.versions.map(v => v.vid), title)], name, { type: 'application/octet-stream' });
     if (dir) {
       const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
       await w.write(file); await w.close();
+      if (title === st.doc.name) { st.doc.savedAs = name; await db.putDoc(st.doc); }
       busy(false);
       toast(`「${dir.name}」に保存しました`);
     } else if (st.saveTo === 'share' && navigator.canShare?.({ files: [file] })) {
@@ -1218,6 +1217,18 @@ $('saveBtn').onclick = async () => {
     console.error(err);
     say('保存できませんでした。\n' + (err?.message || err));
   } finally { saving = false; }
+}
+$('saveBtn').onclick = $('mSave').onclick = () => { $('menu').hidden = true; saveFile(st.doc.name); };
+$('mSaveAs').onclick = async () => {
+  $('menu').hidden = true;
+  const d = new Date(), n = st.doc.versions.length;
+  const v = await ask(`新しい名前で、別のファイルとして保存します。開いている台本は、そのまま変わりません。${n > 1 ? `\nこの台本には ${n} つの版があります。前の版も入れますか？` : ''}`, [
+    { label: 'やめる', value: null },
+    ...(n > 1 ? [{ label: '今の版だけ', value: 'cur' }] : []),
+    { label: n > 1 ? '全部の版' : '保存', value: 'all', primary: true },
+  ], { input: `${st.doc.name}_${d.getMonth() + 1}-${d.getDate()}` });
+  const title = $('dlgInput').value.trim().slice(0, 100);
+  if (v && title) await saveFile(title, v === 'cur' ? [st.ver.vid] : null);
 };
 
 // ---- アプリを人に教える ----
@@ -1613,7 +1624,7 @@ async function addFile(f) {
   if (!f) return;
   closeTextEdit();
   try {
-    if (await isBundle(f)) say('これは台本ノート用ファイルです。一覧の「台本を開く」から開いてください。');
+    if (await isBundle(f)) say('これは保存した台本です。メニューの「ファイルから読み込む」で開いてください。');
     else if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) await insertPdf(f);
     else if (f.type.startsWith('image/') || /\.(jpe?g|png|gif|webp|heic|heif)$/i.test(f.name)) await placeImage(f);
     else say('入れられるのは PDF と画像です。\nWord・Excel・PowerPoint などは、PDF に書き出してから入れてください。');
@@ -1706,6 +1717,25 @@ function dropNum(cx, cy, size) {
 function dropQ(cx, cy, size) {
   const at = dropAt(cx, cy);
   if (at) addItems(at.i, [{ t: 'n', q: 1, id: db.uid(), x: +at.x.toFixed(2), y: +at.y.toFixed(2), n: 'Q', c: st.hues.pen, s: NUM_BASE * size, m: '', ms: '' }]);
+}
+
+// 囲み：落とした所の数字や言葉を見つけて、マーカーの色で囲む
+const markCol = () => st.markCol || st.hues.hl;
+async function dropMark(cx, cy) {
+  const at = dropAt(cx, cy);
+  if (!at) return;
+  const { i, x, y } = at, page = await st.pdf.getPage(i + 1), c = document.createElement('canvas');
+  let b = null;
+  try {
+    await renderPage(page, c, 3, false);
+    b = findWords(c, 3, await pageTexts(i).catch(() => []), items(i), x, y);
+  } catch (e) { console.error(e); } finally { c.width = c.height = 0; }
+  if (!b) { b = { x: x - 25, y: y - 9, w: 50, h: 18 }; toast('文字が見つからないので、ここに置きました', 1800); }
+  const it = { t: 'b', id: db.uid(), c: markCol() }, before = ink.clone(items(i)), under = items(i).findLastIndex(v => v.t === 'i') + 1;
+  for (const k of ['x', 'y', 'w', 'h']) it[k] = +b[k].toFixed(2);
+  items(i).splice(under, 0, it); // 手書きや番号の下に敷く
+  commit(i, before);
+  setSel(i, new Set([it.id]));
 }
 
 let ql = null; // 開いている Qリストの行: [{ q, i, near, print, inp }]
@@ -1882,7 +1912,7 @@ $('qCsv').onclick = () => {
 };
 
 // ---------------- 映像（四角に入れる） ----------------
-async function dropMedia(cx, cy) {
+async function dropMedia(cx, cy, video) {
   const at = dropAt(cx, cy);
   if (!at) return;
   const { i, x, y } = at, s = st.sizes[i];
@@ -1908,9 +1938,10 @@ async function dropMedia(cx, cy) {
     body.appendChild(l);
   };
   const act = (label, kind) => { const b = document.createElement('button'); b.className = 'btn'; b.textContent = label; b.onclick = () => st.closeDlg({ kind }); body.appendChild(b); };
-  pick('スクショ・写真を入れる', 'image/*', 'image');
-  pick('動画を入れる（iPad・クラウドのファイル）', 'video/*', 'video');
-  act('リンクを入れる（YouTube など）', 'link');
+  if (video) {
+    pick('動画を選ぶ（iPad・クラウドのファイル）', 'video/*', 'video');
+    act('リンクを入れる（YouTube など）', 'link');
+  } else pick('静止画を選ぶ（写真・スクショ）', 'image/*', 'image');
   if (old) {
     const seg = document.createElement('div'), extra = [];
     seg.className = 'seg';
@@ -1924,12 +1955,12 @@ async function dropMedia(cx, cy) {
     const show2 = () => { for (const [b, v] of sw) { b.classList.toggle('on', v === swap); b.setAttribute('aria-pressed', v === swap); } for (const b of extra) b.hidden = !swap; };
     body.prepend(seg);
     const more = (label, kind) => { act(label, kind); extra.push(body.lastChild); };
-    more(old.u ? 'リンクだけ変える（絵は残す）' : '今の絵にリンクを付ける', 'relink');
-    if (old.u) more('リンクを外す（絵は残す）', 'unlink');
-    if (old.f) more('動画を外す（絵は残す）', 'unfile');
+    if (video) more(old.u ? 'リンクだけ変える（絵は残す）' : '今の絵にリンクを付ける', 'relink');
+    if (video && old.u) more('リンクを外す（絵は残す）', 'unlink');
+    if (video && old.f) more('動画を外す（絵は残す）', 'unfile');
     show2();
   }
-  const r = await ask(old ? '前に置いた映像と重なっています。' : 'ここに何を入れますか？', [{ label: 'やめる', value: null }], { body });
+  const r = await ask(old ? '前に置いた映像と重なっています。' : video ? 'ここに動画を入れます。' : 'ここに静止画を入れます。', [{ label: 'やめる', value: null }], { body });
   if (!r) return;
   try {
     const base = swap ? old : null;
@@ -1963,7 +1994,7 @@ async function dropMedia(cx, cy) {
   } catch (err) {
     busy(false);
     console.error(err);
-    say('映像を入れられませんでした。\n' + (err?.message || err));
+    say('入れられませんでした。\n' + (err?.message || err));
   }
 }
 // 動画を見ながら、貼る場面を選ぶ
@@ -1976,7 +2007,7 @@ async function pickFrame(file, ratio) {
   try {
     const ok = await ask(`台本に出す場面で止めてください。\n「動画も入れる」を選ぶと、ネットがなくても台本の上で再生できます（${sizeText(file.size)} を使います）。`,
       [{ label: 'やめる', value: false }, { label: '場面の絵だけ', value: 'pic' }, { label: '動画も入れる', value: 'keep', primary: true }], { body: v });
-    if (bad) throw new Error('この動画は開けませんでした。スクショを撮って「スクショ・写真を入れる」から入れてください。');
+    if (bad) throw new Error('この動画は開けませんでした。スクショを撮って、「静止画」のアイコンから入れてください。');
     if (!ok) return null;
     if (v.readyState < 2 || !v.videoWidth) {
       if (ok === 'keep') return { keep: true, pic: card('▶ 動画', file.name, ratio) };
@@ -2032,62 +2063,99 @@ function matchMedia(list, file) {
   if (named.length) return new Set(named.map(m => m.fz)).size === 1 ? named : [];
   return list.filter(m => m.fz === file.size);
 }
-async function mediaDialog(msg) {
+async function mediaDialog(msg, files) {
   await saveNow();
   for (;;) {
     const list = await usedMedia(st.doc.versions.map(v => v.vid)), lack = list.filter(m => !m.have);
     if (!list.length) { say('この台本には、取り込んだ動画や音はありません。'); return; }
-    const body = document.createElement('div'), rows = document.createElement('div');
-    body.className = 'choices'; rows.className = 'media-list';
-    const pick = (label, only, cls) => {
-      const l = document.createElement('label'), f = document.createElement('input');
-      l.className = cls; f.type = 'file'; f.hidden = true; f.multiple = !only;
-      if (only) f.accept = only.ft === 'a' ? 'audio/*' : 'video/*'; else f.accept = 'video/*,audio/*';
-      l.append(label, f);
-      f.onchange = () => { if (f.files.length) st.closeDlg({ files: [...f.files], only }); };
-      return l;
-    };
-    if (lack.length) body.append(pick('受け取ったファイルをまとめて選ぶ', null, 'btn primary'));
-    for (const m of [...lack, ...list.filter(v => v.have)]) {
-      const row = document.createElement('div'), name = document.createElement('span');
-      name.textContent = `${m.ft === 'a' ? '♪' : '▶'} ${m.fn || '（名前なし）'}`;
-      row.append(name);
-      if (m.have) { const ok = document.createElement('small'); ok.textContent = 'この端末にあります'; row.append(ok); } else row.append(pick('選ぶ', m, 'btn'));
-      rows.append(row);
-    }
-    body.append(rows);
-    if (lack.length < list.length) {
-      const b = document.createElement('button');
-      b.className = 'btn'; b.textContent = '動画・音を人に渡す'; b.onclick = () => st.closeDlg({ send: true });
-      body.append(b);
-    }
-    const r = await ask(msg || (lack.length ? `${lack.length} 個のファイルが、この端末にありません。` : 'この台本で使っている動画・音です。'), [{ label: '閉じる', value: null }], { body });
-    if (!r) return;
-    try {
-      if (r.send) { await sendMedia(list.filter(m => m.have)); return; }
-      const rest = [];
-      let n = 0;
-      for (const file of r.files) {
-        const hit = r.only ? [r.only] : matchMedia(lack.filter(m => !m.have), file);
-        if (!hit.length) { rest.push(file.name); continue; }
-        if (!await storeMedia(hit.map(m => m.f), file)) return;
-        for (const m of hit) m.have = true;
-        n += hit.length;
+    if (files && !lack.length) { say('この台本の動画・音は、もう全部そろっています。'); return; }
+    let r = files && { files };
+    files = null;
+    if (!r) {
+      const body = document.createElement('div'), rows = document.createElement('div');
+      body.className = 'choices'; rows.className = 'media-list';
+      const pick = (label, only, cls) => {
+        const l = document.createElement('label'), f = document.createElement('input');
+        l.className = cls; f.type = 'file'; f.hidden = true; f.multiple = !only;
+        if (only) f.accept = only.ft === 'a' ? 'audio/*' : 'video/*';
+        l.append(label, f);
+        f.onchange = () => { if (f.files.length) st.closeDlg({ files: [...f.files], only }); };
+        return l;
+      };
+      body.append(pick('メディアの zip を選ぶ', null, 'btn primary'));
+      for (const m of lack) {
+        const row = document.createElement('div'), name = document.createElement('span');
+        name.textContent = `${m.ft === 'a' ? '♪' : '▶'} ${m.fn || '（名前なし）'}`;
+        row.append(name, pick('選ぶ', m, 'btn'));
+        rows.append(row);
       }
-      if (!rest.length && lack.every(m => m.have)) { toast('動画・音がそろいました', 1800); return; }
-      msg = `${n} 個つながりました。${rest.length ? `\n名前が合わなかったファイル：${rest.join('、')}\n下の一覧の「選ぶ」から、1つずつ選んでください。` : ''}`;
-    } catch (err) { console.error(err); say(err?.message || String(err)); return; }
+      body.append(rows);
+      r = await ask(msg || `${lack.length} 個の動画・音が、この端末にありません。`, [{ label: 'あとで', value: null }], { body });
+      if (!r) return;
+    }
+    try {
+      const { got, n, rest } = await linkMedia(lack, r.files, r.only);
+      if (!got) return;
+      if (lack.every(m => m.have)) { toast('動画・音がそろいました', 1800); return; }
+      msg = `${n ? `${n} 個つながりました。` : 'つながるものがありませんでした。'}${rest.length ? `\n名前が合わなかったファイル：${rest.slice(0, 8).join('、')}${rest.length > 8 ? ' ほか' : ''}` : ''}\n残りは、下の「選ぶ」から1つずつ選んでください。`;
+    } catch (err) { busy(false); console.error(err); say(err?.message || String(err)); return; }
   }
 }
-async function sendMedia(list) {
-  const files = [];
-  for (const m of list) {
-    const { blob } = await db.getMedia(m.f), name = m.fn || (m.ft === 'a' ? '音' : '動画');
-    if (!files.some(f => f.name === name && f.size === blob.size)) files.push(new File([blob], name, { type: blob.type })); // 同じものを2か所で使っていても1つだけ
+// 選ばれたファイル（zip の中身も）を、足りない動画・音 lack につなぐ
+const ZIP_LIST = 'media.json', base = name => name.split('/').pop();
+async function linkMedia(lack, files, only) {
+  const all = [], rest = [];
+  for (const file of files) {
+    if (!await isZip(file)) { all.push({ name: file.name, read: () => file }); continue; }
+    const inside = await readZip(file), list = inside.find(v => v.name === ZIP_LIST);
+    let ids = {};
+    if (list) try { ids = JSON.parse(await (await list.read()).text()); } catch (e) { /* 一覧が読めなければ、名前で合わせる */ }
+    for (const v of inside) if (v !== list && mediaType({ name: v.name, type: '' })) all.push({ ...v, ids: Array.isArray(ids?.[v.name]) ? ids[v.name] : null });
   }
-  await offerFile(...files);
+  let n = 0;
+  for (const { name, read, ids } of all) {
+    const need = lack.filter(m => !m.have);
+    if (!need.length) break;
+    let hit = only ? [only] : ids ? need.filter(m => ids.includes(m.f)) : null;
+    if (hit && !hit.length) continue;
+    const raw = await read(), file = raw instanceof File ? raw : new File([raw], base(name), { type: mediaType({ name, type: '' }) || '' });
+    hit ||= matchMedia(need, file);
+    if (!hit.length) { rest.push(file.name); continue; }
+    if (!await storeMedia(hit.map(m => m.f), file)) return { got: false };
+    for (const m of hit) m.have = true;
+    if (only) only.have = true;
+    n += hit.length;
+  }
+  return { got: true, n, rest };
 }
-$('mMedia').onclick = () => { $('menu').hidden = true; mediaDialog(); };
+// メディアを zip で保存：動画・音（全部の版）と、今の版の静止画
+$('mZip').onclick = async () => {
+  $('menu').hidden = true;
+  closeTextEdit();
+  try {
+    await saveNow();
+    const files = [], ids = {}, used = new Set([ZIP_LIST]), seen = new Map();
+    const free = name => { let k = 1, v = name; const [, a, b] = /^(.*?)(\.\w+)?$/s.exec(name); while (used.has(v)) v = `${a} (${++k})${b || ''}`; used.add(v); return v; };
+    for (const m of await usedMedia(st.doc.versions.map(v => v.vid))) {
+      if (!m.have) continue;
+      const { blob } = await db.getMedia(m.f), key = `${m.fn}\n${blob.size}`;
+      let name = seen.get(key); // 同じものを2か所で使っていても1つだけ
+      if (!name) { name = free((m.fn || (m.ft === 'a' ? '音' : '動画')).replace(/[\\/:*?"<>|]/g, '_')); seen.set(key, name); files.push({ name, blob }); ids[name] = []; }
+      ids[name].push(m.f);
+    }
+    const pics = new Set();
+    for (const i of st.notes.order) for (const it of items(i)) {
+      if (it.t !== 'i' || !it.ph || it.f || it.u || pics.has(it.src)) continue;
+      pics.add(it.src);
+      files.push({ name: free(`静止画/${posOf(i) + 1}ページ.${it.src.startsWith('data:image/png') ? 'png' : 'jpg'}`), blob: await (await fetch(it.src)).blob() });
+    }
+    if (!files.length) { say('この台本には、動画・静止画・音がまだありません。'); return; }
+    busy('zip を作っています…', 0);
+    const zip = await makeZip([...files, { name: ZIP_LIST, blob: new Blob([JSON.stringify(ids)]) }], p => busy(null, p));
+    busy(false);
+    await offerFile(new File([zip], safeName(`${st.doc.name}_メディア.zip`), { type: 'application/zip' }));
+  } catch (err) { busy(false); console.error(err); say('zip を作れませんでした。\n' + (err?.message || err)); }
+};
 const sound = new Audio();
 let playing = null, soundOut = null; // 再生中の音（書き込みの id）と、止める位置（秒）
 function markPlaying(root = document) {
@@ -2287,13 +2355,16 @@ const calc = initCalc(() => (document.querySelector('.screen:not([hidden]) .bar'
 
 // ---------------- 起動 ----------------
 loadPrefs();
+const icon = d => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 initPalette({
   ask,
   fixed: [
     { label: 'Q', title: 'Q（上から順に番号が付く）', w: s => 20 * s, h: s => NUM_BASE * s, drop: dropQ },
     { label: '1', boxed: true, title: '番号（上から順に 1, 2, 3 と付く）', w: s => 13 * s, h: s => NUM_BASE * s, drop: dropNum },
-    { label: '映像', title: '台本の四角に、スクショ・動画・リンクを入れる', w: () => 64, h: () => 36, drop: dropMedia, color: '#1b1b1b' },
-    { label: '音', title: '音楽や効果音を置く', w: s => 60 * s, h: s => 18 * s, drop: dropSound, color: '#1b1b1b' },
+    { icon: icon('<rect x="2.5" y="6" width="19" height="12" fill="currentColor" fill-opacity=".5" stroke-width="2.4"/><path stroke="#1b1b1b" d="M8 9.5h5M10.5 9.5v5.5M14.5 11.5h3M16 11.5V15"/>'), title: '囲み（数字や言葉に落とすと、四角で囲んで塗る）', w: () => 40, h: () => 20, drop: dropMark, color: markCol },
+    { icon: icon('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9l5 3-5 3z" fill="currentColor"/>'), title: '動画（ファイルやリンク）', w: () => 64, h: () => 36, drop: (x, y) => dropMedia(x, y, true), color: '#1b1b1b' },
+    { icon: icon('<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="M4 17l5-4 3 2.5 4-4 4.5 4"/>'), title: '静止画（写真・スクショ）', w: () => 64, h: () => 36, drop: (x, y) => dropMedia(x, y, false), color: '#1b1b1b' },
+    { icon: icon('<path d="M9 18V5.5l10-2V16"/><circle cx="6.5" cy="18" r="2.5" fill="currentColor"/><circle cx="16.5" cy="16" r="2.5" fill="currentColor"/>'), title: '音楽や効果音', w: s => 60 * s, h: s => 18 * s, drop: dropSound, color: '#1b1b1b' },
   ],
   color: () => st.hues.pen,
   pageScale: () => pageScale(currentPage()),

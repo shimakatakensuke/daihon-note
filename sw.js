@@ -1,6 +1,6 @@
 // オフラインでも開けるように、アプリとライブラリをキャッシュする
-const CACHE = 'daihon-note-v11';
-const APP = ['./', 'index.html', 'style.css', 'app.js', 'db.js', 'lib.js', 'ink.js', 'io.js', 'migrate.js', 'bundle.js', 'shapes.js', 'palette.js', 'overview.js', 'q.js', 'ocr.js', 'media.js', 'calc.js', 'qr.svg', 'manifest.json', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'daihon-note-v12';
+const APP = ['./', 'index.html', 'style.css', 'app.js', 'db.js', 'lib.js', 'ink.js', 'io.js', 'migrate.js', 'bundle.js', 'shapes.js', 'palette.js', 'overview.js', 'q.js', 'ocr.js', 'media.js', 'calc.js', 'mark.js', 'zip.js', 'qr.svg', 'manifest.json', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(APP)).then(() => self.skipWaiting()));

@@ -22,29 +22,62 @@ export function cleanShape(p) {
   // 閉じた形だけを円・四角にする
   if (gap > diag * 0.35 || Math.min(w, h) < 5) return null;
   const pts = resample(p, 80);
-  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-  let eo = 0, er = 0;
-  for (const [x, y] of pts) {
-    const u = Math.abs(x - cx) / (w / 2), v = Math.abs(y - cy) / (h / 2);
-    eo += Math.abs(Math.hypot(u, v) - 1);
-    er += Math.abs(Math.max(u, v) - 1);
-  }
-  eo /= pts.length; er /= pts.length;
-  if (Math.min(eo, er) > 0.14) return null;
-  const ratio = w / h;
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, ratio = w / h;
+  let eo = 0;
+  for (const [x, y] of pts) eo += Math.abs(Math.hypot((x - cx) / (w / 2), (y - cy) / (h / 2)) - 1);
+  eo /= pts.length;
 
-  if (eo <= er) {
+  // 四角らしさ：中に入るいちばん大きな四角形が、形の何割を占めるか。円・だ円は約 0.64、四角は傾いたり角が丸かったりしても 0.72 以上になる
+  const hull = convexHull(pts), all = area(hull), quad = bigQuad(hull), fill = all / (w * h);
+  const simple = Math.abs(area(pts)) / all; // 8の字やぐしゃぐしゃの線は小さくなる
+  const rect = simple > 0.8 && fill > 0.66 && area(quad) / all > 0.72;
+  if (!rect && eo > 0.14) return null;
+
+  if (!rect) {
     let rx = w / 2, ry = h / 2;
     if (ratio > 0.8 && ratio < 1.25) rx = ry = (rx + ry) / 2;
     const out = [];
     for (let i = 0; i <= 64; i++) { const a = -Math.PI / 2 + i / 64 * Math.PI * 2; out.push(cx + rx * Math.cos(a), cy + ry * Math.sin(a)); }
     return { kind: 'ellipse', p: round(out) };
   }
-  let hw = w / 2, hh = h / 2;
-  if (ratio > 0.9 && ratio < 1.11) hw = hh = (hw + hh) / 2;
-  const L = cx - hw, R = cx + hw, T = cy - hh, B = cy + hh;
+  // 辺の位置は、はみ出しやゆがみをならすため、外わくと4つの角の平均の間にとる
+  const xs = quad.map(q => q[0]).sort((a, b) => a - b), ys = quad.map(q => q[1]).sort((a, b) => a - b);
+  let L = (x0 + (xs[0] + xs[1]) / 2) / 2, R = (x1 + (xs[2] + xs[3]) / 2) / 2, T = (y0 + (ys[0] + ys[1]) / 2) / 2, B = (y1 + (ys[2] + ys[3]) / 2) / 2;
+  if (ratio > 0.9 && ratio < 1.11) {
+    const mx = (L + R) / 2, my = (T + B) / 2, half = (R - L + B - T) / 4;
+    L = mx - half; R = mx + half; T = my - half; B = my + half;
+  }
   // 線はなめらかにつないで描かれるので、角の点を2つ重ねて角を残す。始点は辺の途中に置く
-  return { kind: 'rect', p: round([cx, T, R, T, R, T, R, B, R, B, L, B, L, B, L, T, L, T, cx, T]) };
+  return { kind: 'rect', p: round([(L + R) / 2, T, R, T, R, T, R, B, R, B, L, B, L, B, L, T, L, T, (L + R) / 2, T]) };
+}
+
+function area(q) {
+  let s = 0;
+  for (let i = 0, j = q.length - 1; i < q.length; j = i++) s += q[j][0] * q[i][1] - q[i][0] * q[j][1];
+  return s / 2;
+}
+// 外側をなぞった形（へこみをならしたもの）。向きはそろえて返すので、面積は正になる
+function convexHull(pts) {
+  const s = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const turn = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = list => {
+    const out = [];
+    for (const q of list) { while (out.length > 1 && turn(out[out.length - 2], out[out.length - 1], q) <= 0) out.pop(); out.push(q); }
+    return out.slice(0, -1);
+  };
+  return [...half(s), ...half(s.reverse())];
+}
+// 角の4点の選び方のうち、面積がいちばん大きいもの
+function bigQuad(h) {
+  let best = [h[0], h[0], h[0], h[0]], max = 0;
+  const n = h.length, tri = (a, b, c) => Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2;
+  for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) {
+    let u = 0, v = 0, pu = h[i], pv = h[j];
+    for (let k = i + 1; k < j; k++) { const t = tri(h[i], h[j], h[k]); if (t > u) { u = t; pu = h[k]; } }
+    for (let k = j + 1; k < n + i; k++) { const q = h[k % n], t = tri(h[i], h[j], q); if (t > v) { v = t; pv = q; } }
+    if (u + v > max) { max = u + v; best = [h[i], pu, h[j], pv]; }
+  }
+  return best;
 }
 
 const round = a => a.map(v => +v.toFixed(2));

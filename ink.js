@@ -5,6 +5,7 @@
 //  文字         : {t:'x', id, x, y, v, c, s}      x,y は左上、s は文字サイズ
 //  画像         : {t:'i', id, x, y, w, h, src}    写真・取り込んだ書き込み（PNG か JPEG）。ph: 写真や映像、u: リンク
 //  f: 取り込んだ動画・音の番号（中身は db.js の media）、ft: 'v' 動画 / 'a' 音、fn: ファイル名、ta・tb: 音の始まりと終わり（秒）
+//  囲み         : {t:'b', id, x, y, w, h, c}   文字を囲む四角。中は半透明の色
 //  番号に q があるものは Q（きっかけ）。番号は自動で振り直す。m: 読み取った言葉、ms: 読み取ったときの書き込みの目印（edit は手で直したもの）
 //  a があるものは自動の番号。上から 1, 2, 3 … と振り直す
 //  g があるものは、同じ g のもの同士をひとまとまりで選ぶ（記号パレットから置いたもの）
@@ -86,7 +87,7 @@ export function scaleItem(it, ax, ay, f) {
     return;
   }
   it.x = ax + (it.x - ax) * f; it.y = ay + (it.y - ay) * f;
-  if (it.t === 'i') { it.w *= f; it.h *= f; } else it.s = (it.s || 14) * f;
+  if (it.t === 'i' || it.t === 'b') { it.w *= f; it.h *= f; } else it.s = (it.s || 14) * f;
 }
 
 // 囲んだ線 poly の中にあるか（線は点の半分以上、それ以外は中心で決める）
@@ -157,8 +158,11 @@ export function hit(it, x, y, r) {
     return false;
   }
   const b = bbox(it);
+  if (it.t === 'b' && Math.min(x - b.x, b.x + b.w - x, y - b.y, b.y + b.h - y) > Math.max(r, 3)) return false; // 囲みは、枠の線の近くだけ（中の文字を書いたり消したりできるように）
   return x >= b.x - r && x <= b.x + b.w + r && y >= b.y - r && y <= b.y + b.h + r;
 }
+
+export const MARK = { line: 1.2, fill: 0.3 }; // 囲みの線の太さと、中の色の濃さ
 
 export function boxesTouch(a, b) {
   return a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h;
@@ -179,6 +183,12 @@ export function itemSvg(it) {
       'stroke-linecap': hl ? 'butt' : 'round', 'stroke-linejoin': 'round',
     });
     if (hl) { e.setAttribute('stroke-opacity', '0.38'); e.setAttribute('class', 'hl'); }
+    e.dataset.id = it.id;
+    return e;
+  }
+  if (it.t === 'b') {
+    const box = { x: it.x, y: it.y, width: it.w, height: it.h }, e = el('g', {});
+    e.append(el('rect', { ...box, class: 'hl', fill: it.c, 'fill-opacity': MARK.fill }), el('rect', { ...box, fill: 'none', stroke: it.c, 'stroke-width': MARK.line })); // 枠は、濃い地の上でも見えるように重ねる
     e.dataset.id = it.id;
     return e;
   }
@@ -271,6 +281,15 @@ export async function drawCanvas(ctx, items, scale) {
       ctx.stroke();
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
+    } else if (it.t === 'b') {
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.fillStyle = ctx.strokeStyle = it.c;
+      ctx.lineWidth = MARK.line;
+      ctx.globalAlpha = MARK.fill;
+      ctx.fillRect(it.x, it.y, it.w, it.h);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeRect(it.x, it.y, it.w, it.h);
     } else if (it.t === 'n') {
       const b = numBox(it);
       ctx.fillStyle = 'rgba(255,255,255,.55)';

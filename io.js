@@ -1,6 +1,6 @@
 // PDF に元からある書き込みの取り込み / PDF への書き出し / ページの付け足し
 import { pdfjs, pdflib, renderPage } from './lib.js';
-import { drawCanvas, bbox, pathD } from './ink.js';
+import { drawCanvas, bbox, pathD, MARK } from './ink.js';
 import { uid } from './db.js';
 
 const SKIP = new Set(['Link', 'Widget', 'Popup']);
@@ -260,6 +260,10 @@ async function drawFlat(L, doc, p, items, font) {
       p.drawRectangle({ x: b.x, y: H - b.y - b.h, width: b.w, height: b.h, color: L.rgb(1, 1, 1), opacity: 0.55, borderColor: rgbOf(L, it.c), borderWidth: Math.max(1, b.h / 14) });
       const size = b.h * 0.95, txt = String(it.n);
       p.drawText(txt, { x: it.x - font.widthOfTextAtSize(txt, size) / 2, y: H - it.y - b.h * 0.36, size, font, color: rgbOf(L, it.c) });
+    } else if (it.t === 'b') {
+      const box = { x: it.x, y: H - it.y - it.h, width: it.w, height: it.h };
+      p.drawRectangle({ ...box, color: rgbOf(L, it.c), opacity: MARK.fill, blendMode: L.BlendMode.Multiply });
+      p.drawRectangle({ ...box, borderColor: rgbOf(L, it.c), borderWidth: MARK.line });
     } else if (it.t === 'i') {
       p.drawImage(await embedImage(doc, it.src), { x: it.x, y: H - it.y - it.h, width: it.w, height: it.h });
     } else {

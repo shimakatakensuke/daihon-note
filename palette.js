@@ -39,7 +39,11 @@ function setSize(i) {
   save({ size: sizeI });
   render();
 }
-export function recolorPalette() { if (hooks) $('palette').style.color = hooks.color(); }
+export function recolorPalette() {
+  if (!hooks) return;
+  $('palette').style.color = hooks.color();
+  for (const b of $('palItems').children) if (b.tint) b.style.color = b.tint();
+}
 
 function render() {
   const box = $('palItems');
@@ -53,13 +57,15 @@ function render() {
     b.className = 'pal-cell pal-fixed';
     b.textContent = f.label; b.title = f.title;
     if (f.boxed) { const i = document.createElement('i'); i.textContent = f.label; b.replaceChildren(i); b.classList.add('boxed'); }
-    if (f.color) b.style.color = f.color;
+    if (f.icon) { b.innerHTML = f.icon; b.setAttribute('role', 'img'); b.setAttribute('aria-label', f.title); }
+    const color = () => (typeof f.color === 'function' ? f.color() : f.color);
+    if (f.color) b.tint = color;
     b.addEventListener('pointerdown', e => {
       const size = SIZES[sizeI], k = hooks.pageScale(), ghost = document.createElement('div');
       ghost.className = 'pal-box';
-      ghost.textContent = f.label;
+      if (f.icon) ghost.innerHTML = f.icon; else ghost.textContent = f.label;
       ghost.style.width = `${f.w(size) * k}px`; ghost.style.height = `${f.h(size) * k}px`; ghost.style.fontSize = `${Math.min(f.h(size) * 0.8, f.w(size) * 0.4) * k}px`;
-      startDrag(e, b, ghost, (x, y) => f.drop(x, y, size), f.color);
+      startDrag(e, b, ghost, (x, y) => f.drop(x, y, size), color());
     });
     box.appendChild(b);
   }

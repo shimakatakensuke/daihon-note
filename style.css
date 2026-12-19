@@ -91,6 +91,7 @@ button, input, label { font: inherit; color: inherit; }
   position: absolute; right: 12px; top: calc(64px + var(--safe-t)); z-index: 20;
   background: var(--bar); border: 1px solid #000; border-radius: 12px; padding: 6px;
   display: flex; flex-direction: column; gap: 4px; min-width: 300px;
+  max-height: calc(100% - 76px - var(--safe-t) - var(--safe-b)); overflow-y: auto; overscroll-behavior: contain;
   box-shadow: 0 12px 40px rgba(0,0,0,.45);
 }
 .mi { justify-content: flex-start; background: transparent; width: 100%; text-align: left; }
@@ -314,3 +315,7 @@ iframe.clip { aspect-ratio: 16 / 9; border: 0; }
 .media-list span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .media-list small { color: var(--muted); }
 .media-list .btn { min-height: 44px; }
+.menu hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid #333b49; }
+.pal-fixed .ic { width: 36px; height: 36px; }
+.pal-box .ic { width: 70%; height: 80%; }
+.menu > * { flex-shrink: 0; }
