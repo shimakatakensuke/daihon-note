@@ -3,13 +3,13 @@ import { openPdf, renderPage } from './lib.js';
 import * as ink from './ink.js';
 import { readPageAnnots, countAnnots, exportPdf, appendPages, removePage, blankPdf } from './io.js';
 import * as mig from './migrate.js';
-import { isBundle, packDoc, unpackDoc } from './bundle.js';
+import { isBundle, packDoc, unpackDoc, mediaOf } from './bundle.js';
 import { cleanShape } from './shapes.js';
 import { initPalette, recolorPalette } from './palette.js';
 import { openOverview, closeOverview } from './overview.js';
 import * as cue from './q.js';
 import { loadOcr, ocrSaved, readInk, readPrint, shapeOf, shapeDist } from './ocr.js';
-import { findBox, fitIn, shot, toUrl, player, linkImage } from './media.js';
+import { findBox, fitIn, shot, toUrl, player, linkImage, card, soundCard, mediaType, sizeText } from './media.js';
 
 const $ = id => document.getElementById(id);
 const st = {
@@ -91,7 +91,7 @@ async function renderHome() {
     };
     li.querySelector('[data-a=del]').onclick = async () => {
       const ok = await ask(`「${d.name}」を削除します。書き込みも全部消え、元に戻せません。`, [{ label: 'やめる', value: false }, { label: '削除する', value: true, primary: true }]);
-      if (ok) { await db.deleteDoc(d); renderHome(); }
+      if (ok) { await db.deleteDoc(d); st.clip = null; renderHome(); db.cleanMedia(0).catch(console.error); }
     };
     ul.appendChild(li);
   }
@@ -242,6 +242,7 @@ async function openDoc(id, vid, focus) {
       st.sizes.push({ w: vp.width, h: vp.height });
       if (i % 20 === 0) busy(null, 0.2 + 0.7 * i / pdf.numPages);
     }
+    await loadMediaUrls();
     st.notes.order = fullOrder(st.notes.order, pdf.numPages);
     st.notes.ins = (st.notes.ins || []).filter(i => i < pdf.numPages);
     if (vid) await db.putDoc(doc);
@@ -394,6 +395,7 @@ function drawPage(i) {
       svg.appendChild(ink.el('circle', { class: 'sel-handle', cx: b.x + b.w + 4, cy: b.y + b.h + 4, r: 9 / k }));
     }
   }
+  markPlaying(svg);
   if (st.notes.warn?.[i]) {
     for (const b of st.notes.warn[i]) svg.appendChild(ink.el('rect', { class: 'warn-box', x: b.x - 5, y: b.y - 5, width: b.w + 10, height: b.h + 10 }));
   }
@@ -630,15 +632,15 @@ function onHandle(e) {
   return Math.hypot(x - b.x - b.w - 4, y - b.y - b.h - 4) * k < 22;
 }
 
-// リンクの丸を押したら開く（指はスクロールと区別するため、押して離したとき）
+// 映像の丸や音の札を押したら開く（スクロールや線と区別するため、押して離したとき）。「選択」のペンでは、動かせるように開かない
 const mediaAt = e => {
   const n = e.target.closest?.('.media-open');
+  if (st.tool === 'select' && !(e.pointerType === 'touch' && st.penOnly)) return null;
   return n && items(pageAt(n)).find(it => it.id === n.parentNode.dataset.id);
 };
-wrapEl.addEventListener('click', e => { const it = e.pointerType === 'touch' && mediaAt(e); if (it) openMedia(it); });
+wrapEl.addEventListener('click', e => { const it = mediaAt(e); if (it) openMedia(it); });
 wrapEl.addEventListener('pointerdown', e => {
-  if (!g && e.pointerType !== 'touch' && e.button === 0 && mediaAt(e)) { e.preventDefault(); openMedia(mediaAt(e)); return; }
-  if (!g && mediaAt(e)) return;
+  if (!g && !onHandle(e) && mediaAt(e)) return;
   if (g || !canDraw(e) || e.target.closest('.text-edit')) return;
   const scaling = onHandle(e);
   const i = scaling ? st.sel.page : pageAt(e.target);
@@ -805,7 +807,7 @@ wrapEl.addEventListener('touchstart', e => {
     e.preventDefault();
     return;
   }
-  if (st.tool === 'hand' || e.target.closest?.('.add-page, .media-open')) return;
+  if (st.tool === 'hand' || e.target.closest?.('.add-page') || (st.tool !== 'select' && e.target.closest?.('.media-open'))) return;
   const stylus = [...e.touches].some(t => t.touchType === 'stylus');
   if (stylus || !st.penOnly) e.preventDefault();
 }, { passive: false });
@@ -819,7 +821,7 @@ wrapEl.addEventListener('touchmove', e => {
     e.preventDefault();
     return;
   }
-  if (st.tool === 'hand' || e.target.closest?.('.add-page, .media-open')) return;
+  if (st.tool === 'hand' || e.target.closest?.('.add-page') || (st.tool !== 'select' && e.target.closest?.('.media-open'))) return;
   const stylus = [...e.touches].some(t => t.touchType === 'stylus');
   if (stylus || !st.penOnly) e.preventDefault();
 }, { passive: false });
@@ -883,6 +885,7 @@ $('menuBtn').onclick = e => { e.stopPropagation(); $('menu').hidden = !$('menu')
 document.addEventListener('pointerdown', e => { if (!$('menu').hidden && !e.target.closest('#menu, #menuBtn')) $('menu').hidden = true; });
 $('back').onclick = async () => {
   closeTextEdit();
+  stopSound();
   if (st.doc?.kind === 'note') { try { st.doc.thumb = await noteThumb(); } catch (e) { console.error(e); } }
   await saveNow(); st.doc = null; st.pdf?.destroy?.(); st.pdf = null; io?.disconnect(); $('pages').textContent = ''; renderHome(); };
 $('mRename').onclick = async () => {
@@ -952,8 +955,17 @@ $('mBundle').onclick = async () => {
   ]);
   if (!mode) return;
   try {
+    const vids = mode === 'all' ? st.doc.versions.map(v => v.vid) : [st.ver.vid];
+    let media = await mediaOf(vids);
+    if (media.length) {
+      const size = sizeText(media.reduce((a, m) => a + m.blob.size, 0));
+      const inc = await ask(`この台本には動画・音が ${media.length} 個（${size}）入っています。一緒に入れますか？\n入れないと、絵と札だけが残り、再生はできません。`, [
+        { label: 'やめる', value: null }, { label: '入れない', value: 'no' }, { label: `入れる（${size}）`, value: 'yes', primary: true }]);
+      if (!inc) return;
+      if (inc === 'no') media = [];
+    }
     busy('ファイルを作っています…', 0.5);
-    const blob = await packDoc(st.doc, mode === 'all' ? st.doc.versions.map(v => v.vid) : [st.ver.vid]);
+    const blob = await packDoc(st.doc, vids, media);
     busy(false);
     const name = `${st.doc.name}.daihon`.replace(/[\\/:*?"<>|]/g, '_');
     await offerFile(new File([blob], name, { type: 'application/octet-stream' }));
@@ -1446,10 +1458,18 @@ async function openQlist() {
     let texts = [];
     try { texts = await pageTexts(i); } catch (e) { console.error(e); }
     const bad = cue.garbled(texts);
+    // 映像と音は、いちばん近い Q の行に出す
+    const play = new Map();
+    for (const m of items(i)) {
+      if (m.t !== 'i' || !(m.f || m.u)) continue;
+      let to = null, bd = 90;
+      for (const q of qs) { const a = ink.bbox(q), d = cue.gap(m, a) + Math.abs(m.y + m.h / 2 - a.y - a.h / 2) * 0.3; if (d < bd) { bd = d; to = q.id; } }
+      if (to) play.set(to, [...(play.get(to) || []), m]);
+    }
     for (const q of qs) {
       const p = cue.printedNear(q, texts);
       // 文字情報が壊れた PDF では、印刷も絵として読む（scan）
-      rows.push({ q, i, near: near.get(q.id), print: bad ? '' : p?.text || '', scan: bad && p ? p.lines : null });
+      rows.push({ q, i, near: near.get(q.id), play: play.get(q.id) || [], print: bad ? '' : p?.text || '', scan: bad && p ? p.lines : null });
     }
   }
   if (!rows.length) { say('Qがまだありません。\n右上の「記号」を出し、「Q」を台本の置きたい場所へドラッグしてください。'); return; }
@@ -1457,14 +1477,23 @@ async function openQlist() {
   show('qlist');
   const box = $('qRows');
   box.textContent = '';
+  setTimeout(() => markPlaying(), 0);
   for (const r of rows) {
     const d = document.createElement('div');
     d.className = 'q-row';
-    d.innerHTML = '<button class="q-go"><span></span><small></small></button><div class="q-ink"></div><input type="text" placeholder="言葉を書く"><div class="q-print"></div>';
+    d.innerHTML = '<button class="q-go"><span></span><small></small></button><div class="q-ink"></div><input type="text" placeholder="言葉を書く"><div><div class="q-print"></div></div>';
     d.querySelector('.q-go span').textContent = r.q.n;
     d.querySelector('.q-go small').textContent = `p.${posOf(r.i) + 1}`;
     d.querySelector('.q-go').onclick = () => { closeQlist(); scrollToPage(r.i); };
     r.printEl = d.querySelector('.q-print');
+    for (const m of r.play) {
+      const b = document.createElement('button');
+      b.className = 'btn q-play';
+      b.textContent = `${m.ft === 'a' ? '♪' : '▶'} ${m.f ? m.fn : 'リンク'}`;
+      if (m.f) b.dataset.f = m.f;
+      b.onclick = () => openMedia(m);
+      r.printEl.after(b);
+    }
     r.printEl.textContent = r.print ? `台本：${r.print}` : '';
     const show = [...r.near.strokes, ...r.near.texts];
     if (show.length) {
@@ -1588,7 +1617,7 @@ async function dropMedia(cx, cy) {
   const at = dropAt(cx, cy);
   if (!at) return;
   const { i, x, y } = at, s = st.sizes[i];
-  const old = [...items(i)].reverse().find(it => it.t === 'i' && it.ph && ink.hit(it, x, y, 0));
+  const old = [...items(i)].reverse().find(it => it.t === 'i' && it.ph && it.ft !== 'a' && ink.hit(it, x, y, 0));
   let box = old && { x: old.x, y: old.y, w: old.w, h: old.h };
   if (!box) {
     const c = await renderPage(await st.pdf.getPage(i + 1), document.createElement('canvas'), 2, false);
@@ -1607,29 +1636,36 @@ async function dropMedia(cx, cy) {
   };
   const act = (label, kind) => { const b = document.createElement('button'); b.className = 'btn'; b.textContent = label; b.onclick = () => st.closeDlg({ kind }); body.appendChild(b); };
   pick('スクショ・写真を入れる', 'image/*', 'image');
-  pick('動画から場面を選んで入れる', 'video/*', 'video');
+  pick('動画を入れる（iPad・クラウドのファイル）', 'video/*', 'video');
   act(old ? (old.u ? 'リンクを変える' : 'この絵にリンクを付ける') : 'リンクを入れる（YouTube など）', 'link');
   if (old?.u) act('リンクを外す', 'unlink');
+  if (old?.f) act('動画を外す（絵は残す）', 'unfile');
   const r = await ask(old ? 'この映像をどうしますか？' : 'ここに何を入れますか？', [{ label: 'やめる', value: null }], { body });
   if (!r) return;
   try {
-    let pic = null, u = old?.u;
+    let pic = null, u = old?.u, file = old?.f ? { f: old.f, ft: old.ft, fn: old.fn } : null;
     if (r.kind === 'image') { busy('画像を読み込んでいます…', 0.5); pic = await imageSrc(r.file); busy(false); }
-    else if (r.kind === 'video') pic = await pickFrame(r.file);
-    else if (r.kind === 'unlink') u = undefined;
+    else if (r.kind === 'video') {
+      const v = await pickFrame(r.file, box.h / box.w);
+      if (!v) return;
+      pic = v.pic;
+      if (v.keep) { file = await keepMedia(r.file, 'v'); if (!file) return; u = undefined; }
+    } else if (r.kind === 'unlink') u = undefined;
+    else if (r.kind === 'unfile') file = null;
     else {
       const v = await ask('リンクを貼り付けてください。\nYouTube・Vimeo・Googleドライブの動画は、このアプリの中で再生できます。', [{ label: 'やめる', value: null }, { label: '決定', value: '__input', primary: true }], { input: old?.u || '' });
       if (v == null || !v.trim()) return;
       u = toUrl(v);
       if (!u) { say('リンクとして読めませんでした。https:// で始まるものを貼り付けてください。'); return; }
+      file = null;
       if (!old) { busy('リンクを入れています…', 0.5); pic = await linkImage(u, box.h / box.w); busy(false); }
     }
     if (!pic && !old) return;
-    if (r.kind === 'video' && !pic) return;
     const before = ink.clone(items(i));
     const it = old ? { ...old, id: db.uid() } : { t: 'i', id: db.uid(), ph: 1 };
     if (pic) Object.assign(it, fitIn(box, pic.r), { src: pic.src });
     if (u) it.u = u; else delete it.u;
+    for (const k of ['f', 'ft', 'fn']) if (file) it[k] = file[k]; else delete it[k];
     // 入れ替えは同じ重なり順のまま。新しいものは、先に書いた手書きの下に敷く
     st.notes.pages[i] = old ? items(i).map(v => (v === old ? it : v)) : [it, ...items(i)];
     clearSel();
@@ -1642,21 +1678,112 @@ async function dropMedia(cx, cy) {
   }
 }
 // 動画を見ながら、貼る場面を選ぶ
-async function pickFrame(file) {
+async function pickFrame(file, ratio) {
   const url = URL.createObjectURL(file), v = document.createElement('video');
   Object.assign(v, { className: 'clip', controls: true, playsInline: true, muted: true, preload: 'auto', src: url });
   v.setAttribute('playsinline', '');
   let bad = false;
   v.onerror = () => { bad = true; st.closeDlg(false); };
   try {
-    const ok = await ask('貼りたい場面で止めて、「この場面を貼る」を押してください。', [{ label: 'やめる', value: false }, { label: 'この場面を貼る', value: true, primary: true }], { body: v });
+    const ok = await ask(`台本に出す場面で止めてください。\n「動画も入れる」を選ぶと、ネットがなくても台本の上で再生できます（${sizeText(file.size)} を使います）。`,
+      [{ label: 'やめる', value: false }, { label: '場面の絵だけ', value: 'pic' }, { label: '動画も入れる', value: 'keep', primary: true }], { body: v });
     if (bad) throw new Error('この動画は開けませんでした。スクショを撮って「スクショ・写真を入れる」から入れてください。');
     if (!ok) return null;
-    if (v.readyState < 2 || !v.videoWidth) throw new Error('動画の場面がまだ出ていません。少し再生して、場面が見えてから押してください。');
-    return shot(v, v.videoWidth, v.videoHeight);
+    if (v.readyState < 2 || !v.videoWidth) {
+      if (ok === 'keep') return { keep: true, pic: card('▶ 動画', file.name, ratio) };
+      throw new Error('動画の場面がまだ出ていません。少し再生して、場面が見えてから押してください。');
+    }
+    return { keep: ok === 'keep', pic: shot(v, v.videoWidth, v.videoHeight) };
   } finally { v.onerror = null; v.pause(); v.removeAttribute('src'); URL.revokeObjectURL(url); }
 }
+// ---- 取り込んだ動画と音 ----
+// 押した瞬間に再生できるよう、台本を開いたときに用意しておく（iPad は、押してから読みに行くと再生を止めることがある）
+const mediaUrls = new Map();
+async function addMediaUrl(id) {
+  if (mediaUrls.has(id)) return;
+  const m = await db.getMedia(id);
+  if (m) mediaUrls.set(id, URL.createObjectURL(m.blob));
+}
+async function loadMediaUrls() {
+  stopSound();
+  const ids = new Set(Object.values(st.notes.pages).flat().map(it => it.f).filter(Boolean));
+  for (const [id, url] of mediaUrls) if (!ids.has(id) && !st.clip?.items.some(it => it.f === id)) { URL.revokeObjectURL(url); mediaUrls.delete(id); }
+  for (const id of ids) await addMediaUrl(id);
+}
+// ファイルのコピーを iPad の中に保存する
+async function keepMedia(file, ft) {
+  const type = mediaType(file), id = db.uid();
+  if (!type) { say('このファイルは再生できない形式です。\n動画は MP4・MOV、音は MP3・M4A・WAV などを使ってください。'); return null; }
+  const { quota, usage } = await navigator.storage?.estimate?.().catch(() => ({})) || {};
+  if (quota && file.size > quota - usage) { say(`空きが足りません（このファイルは ${sizeText(file.size)}）。短く切るか、リンクにしてください。`); return null; }
+  busy(`取り込んでいます…（${sizeText(file.size)}）`, 0.5);
+  try {
+    db.persist();
+    await db.putMedia(id, file.slice(0, file.size, type), file.name);
+    await addMediaUrl(id);
+  } catch (err) {
+    console.error(err);
+    throw new Error(err?.name === 'QuotaExceededError' ? '空きが足りず、取り込めませんでした。短く切るか、リンクにしてください。' : 'ファイルを取り込めませんでした。' + (err?.message || ''));
+  } finally { busy(false); }
+  return { f: id, ft, fn: file.name.slice(0, 200) };
+}
+const sound = new Audio();
+let playing = null; // 再生中の音の番号
+function markPlaying(root = document) {
+  for (const n of root.querySelectorAll('.media-open[data-f], .q-play[data-f]')) n.classList.toggle('playing', n.dataset.f === playing);
+}
+function stopSound() { if (playing == null) return; playing = null; sound.pause(); markPlaying(); }
+sound.onended = stopSound;
+function toggleSound(it) {
+  if (playing === it.f) { stopSound(); return; }
+  stopSound();
+  const url = mediaUrls.get(it.f);
+  if (!url) { say('この音は、iPadの中に見つかりませんでした。入れ直してください。'); return; }
+  playing = it.f;
+  sound.src = url; // いつも頭から
+  sound.play().catch(err => {
+    if (err?.name === 'AbortError' || playing !== it.f) return; // 止めた・別の音に替えた
+    stopSound();
+    console.error(err);
+    say('この音は再生できませんでした。MP3 か M4A に変えて試してください。');
+  });
+  markPlaying();
+}
+async function dropSound(cx, cy, size) {
+  const at = dropAt(cx, cy);
+  if (!at) return;
+  const body = document.createElement('div'), l = document.createElement('label'), f = document.createElement('input');
+  body.className = 'choices'; l.className = 'btn'; f.type = 'file'; f.hidden = true;
+  f.accept = 'audio/*,.mp3,.m4a,.aac,.wav,.aif,.aiff,.flac,.caf';
+  f.onchange = () => { if (f.files[0]) st.closeDlg(f.files[0]); };
+  l.append('音のファイルを選ぶ', f); body.appendChild(l);
+  const file = await ask('ここに音を入れます。iPadの中や、iCloud Drive などのクラウドから選べます。', [{ label: 'やめる', value: null }], { body });
+  if (!file) return;
+  try {
+    const m = await keepMedia(file, 'a');
+    if (!m) return;
+    const c = soundCard(file.name.replace(/\.\w+$/, '')), h = 18 * size, w = h / c.r, s = st.sizes[at.i];
+    addItems(at.i, [{ t: 'i', id: db.uid(), ph: 1, x: Math.max(0, Math.min(s.w - w, at.x - h / 2)), y: Math.max(0, at.y - h / 2), w, h, src: c.src, ...m }]);
+  } catch (err) { say(err.message); }
+}
+
 function openMedia(it) {
+  if (it.f && it.ft === 'a') { toggleSound(it); return; }
+  stopSound();
+  if (it.f) {
+    const url = mediaUrls.get(it.f), v = document.createElement('video');
+    if (!url) { say('この動画は、iPadの中に見つかりませんでした。入れ直してください。'); return; }
+    Object.assign(v, { className: 'clip', controls: true, playsInline: true, src: url });
+    v.setAttribute('playsinline', '');
+    v.onerror = () => { if (v.getAttribute('src')) st.closeDlg('bad'); };
+    const closed = ask(it.fn || '動画', [{ label: '閉じる', value: true, primary: true }], { body: v });
+    v.play().catch(() => { /* 自動で始まらないときは、再生ボタンを押してもらう */ });
+    closed.then(r => {
+      v.pause(); v.removeAttribute('src'); v.load(); $('dlgBody').textContent = '';
+      if (r === 'bad') say('この動画は再生できませんでした。MP4（H.264）に変えて試してください。');
+    });
+    return;
+  }
   const u = toUrl(it.u);
   if (!u) return;
   const p = player(u), body = document.createElement('div'), a = document.createElement('a');
@@ -1678,7 +1805,8 @@ initPalette({
   ask,
   fixed: [
     { label: 'Q', title: 'Q（上から順に番号が付く）', w: s => 29 * s, h: s => 18 * s, drop: dropQ },
-    { label: '映像', title: '台本の四角に、スクショ・動画の場面・リンクを入れる', w: () => 64, h: () => 36, drop: dropMedia },
+    { label: '映像', title: '台本の四角に、スクショ・動画・リンクを入れる', w: () => 64, h: () => 36, drop: dropMedia },
+    { label: '音', title: '音楽や効果音を置く', w: s => 60 * s, h: s => 18 * s, drop: dropSound },
   ],
   color: () => st.color,
   pageScale: () => pageScale(currentPage()),
@@ -1695,3 +1823,5 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => { /* 使えない環境 */ });
 }
 renderHome();
+// 使わなくなった動画と音を片付ける（消した直後に元へ戻す場合があるので、1日たったものだけ）
+setTimeout(() => db.cleanMedia(864e5).catch(console.error), 5000);

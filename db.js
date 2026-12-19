@@ -89,6 +89,25 @@ const WORDS = '__words';
 export const getWords = async () => (await tx('notes', 'readonly', s => req(s.get(WORDS)))) || [];
 export const putWords = list => tx('notes', 'readwrite', s => { s.put(list, WORDS); });
 
+// 動画と音（PDF と同じ場所に、名前を分けて入れる）。{ blob, name, at }
+const MEDIA = 'media:';
+export const putMedia = (id, blob, name) => tx('pdfs', 'readwrite', s => { s.put({ blob, name, at: Date.now() }, MEDIA + id); });
+export const getMedia = id => tx('pdfs', 'readonly', s => req(s.get(MEDIA + id)));
+// どの台本の、どの版からも使われていない動画と音を消す。入れたばかり（minAge ミリ秒以内）のものは残す
+export async function cleanMedia(minAge) {
+  const keys = (await tx('pdfs', 'readonly', s => req(s.getAllKeys()))).filter(k => String(k).startsWith(MEDIA));
+  if (!keys.length) return;
+  const used = new Set();
+  for (const d of await listDocs()) for (const v of d.versions) {
+    for (const list of Object.values((await getNotes(v.vid)).pages)) for (const it of list) if (it.f) used.add(MEDIA + it.f);
+  }
+  for (const k of keys) {
+    if (used.has(k)) continue;
+    const m = await tx('pdfs', 'readonly', s => req(s.get(k)));
+    if (Date.now() - (m?.at || 0) >= minAge) await tx('pdfs', 'readwrite', s => { s.delete(k); });
+  }
+}
+
 // 保存領域を消されにくくする（ホーム画面に追加したときに効く）
 export function persist() {
   try { navigator.storage?.persist?.(); } catch (e) { /* 対応していない */ }

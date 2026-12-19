@@ -72,7 +72,10 @@ export function player(url) {
   }
   if (host === 'vimeo.com' && (m = /^\/(\d+)(?:\/(\w+))?/.exec(u.pathname))) return { kind: 'frame', src: `https://player.vimeo.com/video/${m[1]}${m[2] ? `?h=${m[2]}` : ''}` };
   if (host === 'drive.google.com' && (m = /^\/file\/d\/([\w-]+)/.exec(u.pathname))) return { kind: 'frame', src: `https://drive.google.com/file/d/${m[1]}/preview` };
-  if (/\.(mp4|m4v|mov|webm)$/i.test(u.pathname)) return { kind: 'video', src: url };
+  if (/\.(mp4|m4v|mov|webm|mp3|m4a|aac|wav)$/i.test(u.pathname)) {
+    if (host === 'dropbox.com') { u.searchParams.delete('dl'); u.searchParams.set('raw', '1'); } // 共有ページではなく中身を開く
+    return { kind: 'video', src: u.href };
+  }
   return null;
 }
 
@@ -85,14 +88,43 @@ export async function linkImage(url, ratio) {
       if (r.ok) { const b = await createImageBitmap(await r.blob()); return shot(b, b.width, b.height); }
     } catch (e) { /* 取れないときは札にする */ }
   }
+  return card(p ? '▶ 映像' : 'リンク', new URL(url).hostname.replace(/^www\./, ''), ratio);
+}
+
+// 絵がないときの札
+export function card(title, sub, ratio) {
   const c = document.createElement('canvas');
   c.width = 640; c.height = Math.round(Math.max(160, Math.min(1280, 640 * ratio)));
   const g = c.getContext('2d');
   g.fillStyle = '#24406b'; g.fillRect(0, 0, 640, c.height);
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.font = 'bold 64px sans-serif';
-  g.fillText(p ? '▶ 映像' : 'リンク', 320, c.height / 2 - 34, 600);
+  g.fillText(title, 320, c.height / 2 - 34, 600);
   g.font = '38px sans-serif';
-  g.fillText(new URL(url).hostname.replace(/^www\./, ''), 320, c.height / 2 + 42, 600);
+  g.fillText(sub, 320, c.height / 2 + 42, 600);
   return { src: c.toDataURL('image/png'), r: c.height / 640 };
 }
+
+// 音の札。左の丸に再生の印を重ねるので、そこを空けて名前を書く
+export function soundCard(name) {
+  const c = document.createElement('canvas'), g = c.getContext('2d'), font = '600 44px -apple-system, "Hiragino Sans", "Yu Gothic UI", sans-serif';
+  g.font = font;
+  let t = name;
+  while (t.length > 1 && g.measureText(t).width > 560) t = t.slice(0, -1);
+  if (t !== name) t += '…';
+  c.width = Math.ceil(g.measureText(t).width) + 120; c.height = 88;
+  g.fillStyle = '#fff'; g.strokeStyle = '#2f7cf6'; g.lineWidth = 4;
+  g.beginPath(); g.rect(2, 2, c.width - 4, 84); g.fill(); g.stroke();
+  g.font = font; g.textBaseline = 'middle';
+  g.fillStyle = '#2f7cf6'; g.textAlign = 'center'; g.fillText('♪', 44, 46);
+  g.fillStyle = '#1b1b1b'; g.textAlign = 'left'; g.fillText(t, 92, 46);
+  return { src: c.toDataURL('image/png'), r: c.height / c.width };
+}
+
+// 動画・音のファイルの種類。対応していなければ null
+const TYPES = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', aif: 'audio/aiff', aiff: 'audio/aiff', flac: 'audio/flac', caf: 'audio/x-caf', ogg: 'audio/ogg' };
+export function mediaType(file) {
+  if (/^(video|audio)\/[\w.+-]+$/.test(file.type)) return file.type;
+  return TYPES[/\.(\w+)$/.exec(file.name)?.[1]?.toLowerCase()] || null;
+}
+export const sizeText = n => (n >= 1e9 ? `${(n / 1e9).toFixed(1)}GB` : n >= 1e6 ? `${Math.round(n / 1e6)}MB` : `${Math.max(1, Math.round(n / 1e3))}KB`);

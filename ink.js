@@ -4,6 +4,7 @@
 //  番号スタンプ : {t:'n', id, x, y, n, c, s}      x,y は中心
 //  文字         : {t:'x', id, x, y, v, c, s}      x,y は左上、s は文字サイズ
 //  画像         : {t:'i', id, x, y, w, h, src}    写真・取り込んだ書き込み（PNG か JPEG）。ph: 写真や映像、u: リンク
+//  f: 取り込んだ動画・音の番号（中身は db.js の media）、ft: 'v' 動画 / 'a' 音、fn: ファイル名
 //  番号に q があるものは Q（きっかけ）。番号は自動で振り直す。m: 読み取った言葉、ms: 読み取ったときの書き込みの目印（edit は手で直したもの）
 //  g があるものは、同じ g のもの同士をひとまとまりで選ぶ（記号パレットから置いたもの）
 
@@ -202,9 +203,20 @@ export function itemSvg(it) {
     t.dataset.id = it.id;
     return t;
   }
-  if (it.u) {
+  if (it.f && it.ft === 'a') {
+    // 音：札のどこを押しても再生・停止
+    const { f, ...pic } = it, o = el('g', {}), b = el('g', { class: 'media-open' }), r = it.h * 0.36, cx = it.x + it.h / 2, cy = it.y + it.h / 2;
+    b.dataset.f = f;
+    b.append(itemSvg(pic), el('circle', { class: 'ring', cx, cy, r, fill: '#2f7cf6' }),
+      el('path', { class: 'ic-play', d: `M${cx - r * 0.3} ${cy - r * 0.5}L${cx + r * 0.55} ${cy}L${cx - r * 0.3} ${cy + r * 0.5}Z`, fill: '#fff' }),
+      el('rect', { class: 'ic-stop', x: cx - r * 0.4, y: cy - r * 0.4, width: r * 0.8, height: r * 0.8, fill: '#fff' }));
+    o.appendChild(b);
+    o.dataset.id = it.id;
+    return o;
+  }
+  if (it.u || it.f) {
     // リンク付き：右上の丸を押すと開く
-    const { u, ...pic } = it, g = el('g', {}), r = Math.min(10, it.h * 0.3, it.w * 0.3), cx = it.x + it.w - r - 2, cy = it.y + r + 2;
+    const { u, f, ...pic } = it, g = el('g', {}), r = Math.min(10, it.h * 0.3, it.w * 0.3), cx = it.x + it.w - r - 2, cy = it.y + r + 2;
     g.appendChild(itemSvg(pic));
     const b = el('g', { class: 'media-open' });
     b.append(el('circle', { cx, cy, r: r * 1.7, fill: 'transparent' }), el('circle', { cx, cy, r, fill: '#2f7cf6', stroke: '#fff', 'stroke-width': r / 7 }),

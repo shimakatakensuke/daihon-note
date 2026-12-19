@@ -107,7 +107,7 @@ button, input, label { font: inherit; color: inherit; }
 .page.extra::after { content: "移す先がなかったページ"; position: absolute; right: 8px; bottom: 6px; font-size: 12px; color: #b33; background: #fff3; }
 
 svg.ink .hl { mix-blend-mode: multiply; }
-svg.ink .sel-box { fill: rgba(47,124,246,.08); stroke: #2f7cf6; stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+svg.ink .sel-box { fill: rgba(47,124,246,.08); stroke: #2f7cf6; stroke-width: 1; stroke-dasharray: 4 3; pointer-events: none; vector-effect: non-scaling-stroke; }
 svg.ink .warn-box { fill: none; stroke: var(--warn); stroke-width: 2; stroke-dasharray: 5 3; vector-effect: non-scaling-stroke; }
 
 .text-edit {
@@ -216,6 +216,11 @@ svg.ink .sel-handle { fill: #fff; stroke: #2f7cf6; stroke-width: 3; vector-effec
 .pal-fixed { display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 18px; color: inherit; opacity: .8; }
 .pal-box { display: flex; align-items: center; justify-content: center; border: 2px solid currentColor; background: rgba(255,255,255,.7); font-weight: 700; white-space: nowrap; }
 svg.ink .media-open { cursor: pointer; }
+svg.ink .media-open .ic-stop, svg.ink .media-open.playing .ic-play { display: none; }
+svg.ink .media-open.playing .ic-stop { display: inline; }
+svg.ink .media-open.playing .ring { fill: #d6262b; }
+.q-play { display: block; margin-top: 6px; min-height: 40px; padding: 0 10px; font-size: 13px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-play.playing { background: #d6262b; color: #fff; }
 
 /* 映像を入れる */
 .choices { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
