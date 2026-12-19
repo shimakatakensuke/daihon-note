@@ -1,6 +1,6 @@
 {
-  "name": "台本ノート",
-  "short_name": "台本ノート",
+  "name": "ks_note",
+  "short_name": "ks_note",
   "start_url": "./",
   "display": "standalone",
   "orientation": "any",

@@ -1,4 +1,4 @@
-// 台本ノート専用ファイル（.daihon）の書き出し・読み込み
+// 保存した台本のファイル（.ks。前は .daihon）の書き出し・読み込み。見分けるのは拡張子ではなく、先頭の8バイト
 // 並び: "DAIHON1\n"(8バイト) | 見出しの長さ(uint32 LE) | 見出し(JSON, UTF-8) | 版ごとのPDF…
 // 前の形のファイルには、最後に動画と音の中身（見出しの media）も入っている。読み込みだけ対応する
 // 見出し: { name, current:版の番号, versions:[{label,date,hide,from:版の番号|null,notes,pdfLen}], media:[{id,type,name,len}] }

@@ -203,7 +203,7 @@ async function addAnnots(L, doc, p, items) {
   const { h: H, m } = pageMatrix(p);
   const T = (x, y) => [+f2(m[0] * x + m[2] * y + m[4]), +f2(m[1] * x + m[3] * y + m[5])];
   const now = PDFString.fromDate(new Date());
-  const author = PDFHexString.fromText('台本ノート');
+  const author = PDFHexString.fromText('ks_note');
   const add = dict => p.node.addAnnot(ctx.register(ctx.obj(dict)));
   const form = (box, ops, resources) => ctx.register(ctx.flateStream(ops, { Type: 'XObject', Subtype: 'Form', FormType: 1, BBox: box, Matrix: m, Resources: resources }));
   const rectOf = box => {

@@ -143,7 +143,7 @@ async function importNotes(pdf, onProg) {
   return pages;
 }
 
-// ファイルから読み込む：台本ノート用ファイル・PDF は新しい台本として開き、動画・音（zip も）は開いている台本につなぐ。まとめて選んでもよい
+// ファイルから読み込む：保存した台本のファイル・PDF は新しい台本として開き、動画・音（zip も）は開いている台本につなぐ。まとめて選んでもよい
 for (const id of ['openPdf', 'mOpen']) $(id).onchange = async e => {
   const files = [...e.target.files], here = id === 'mOpen';
   e.target.value = '';
@@ -155,12 +155,12 @@ for (const id of ['openPdf', 'mOpen']) $(id).onchange = async e => {
     for (const v of files) {
       if (await isZip(v) || mediaType(v)) media.push(v);
       else if (!f && (await isBundle(v) || v.type === 'application/pdf' || /\.pdf$/i.test(v.name))) f = v;
-      else { say(f ? '台本は、1つずつ読み込んでください。' : `「${v.name}」は読み込めません。\n読み込めるのは、保存した台本（.daihon）、PDF、動画・音、メディアの zip です。`); return; }
+      else { say(f ? '台本は、1つずつ読み込んでください。' : `「${v.name}」は読み込めません。\n読み込めるのは、保存した台本（.ks）、PDF、動画・音、メディアの zip です。`); return; }
     }
     if (here) { closeTextEdit(); await saveNow(); }
     if (!f) {
       if (here) await mediaDialog('', media);
-      else say('動画・音や zip だけでは、どの台本のものか分かりません。\n保存した台本（.daihon）も一緒に選ぶか、先に台本を開いてから、メニューの「ファイルから読み込む」で選んでください。');
+      else say('動画・音や zip だけでは、どの台本のものか分かりません。\n保存した台本（.ks）も一緒に選ぶか、先に台本を開いてから、メニューの「ファイルから読み込む」で選んでください。');
       return;
     }
     if (await isBundle(f)) { await openBundle(f, media); return; }
@@ -244,7 +244,7 @@ async function noteThumb() {
   return url;
 }
 
-// 台本ノート用ファイルを、新しい台本として開く
+// 保存した台本のファイルを、新しい台本として開く
 async function openBundle(f, media = []) {
   busy('台本を読み込んでいます…', 0.3);
   const { doc, pdf, dropped } = await unpackDoc(f, async buf => {
@@ -439,6 +439,7 @@ function drawPage(i) {
     }
   }
   markPlaying(svg);
+  if (inline?.i === i) placeInline();
   if (st.notes.warn?.[i]) {
     for (const b of st.notes.warn[i]) svg.appendChild(ink.el('rect', { class: 'warn-box', x: b.x - 5, y: b.y - 5, width: b.w + 10, height: b.h + 10 }));
   }
@@ -789,14 +790,14 @@ const endSoundHold = () => { clearTimeout(soundHold?.t); soundHold = null; };
 wrapEl.addEventListener('pointerdown', e => {
   endSoundHold(); soundHeld = false;
   const it = mediaAt(e);
-  if (it?.ft === 'a') soundHold = { x: e.clientX, y: e.clientY, t: setTimeout(() => { soundHold = null; soundHeld = true; openSoundEdit(it.id); }, 500) };
+  if (it?.f) soundHold = { x: e.clientX, y: e.clientY, t: setTimeout(() => { soundHold = null; soundHeld = true; if (it.ft === 'a') openSoundEdit(it.id); else openMedia(it); }, 500) }; // 長押し：音は始まりと終わり、動画は左上の窓
 });
 wrapEl.addEventListener('pointermove', e => { if (soundHold && Math.hypot(e.clientX - soundHold.x, e.clientY - soundHold.y) > 12) endSoundHold(); });
 for (const n of ['pointerup', 'pointercancel']) wrapEl.addEventListener(n, endSoundHold);
-wrapEl.addEventListener('click', e => { const it = mediaAt(e); if (soundHeld) soundHeld = false; else if (it) openMedia(it); });
+wrapEl.addEventListener('click', e => { const it = mediaAt(e); if (soundHeld) soundHeld = false; else if (it?.f && it.ft !== 'a') playInline(it); else if (it) openMedia(it); });
 wrapEl.addEventListener('pointerdown', e => {
   if (!g && !onHandle(e) && mediaAt(e)) return;
-  if (g || !canDraw(e) || e.target.closest('.text-edit')) return;
+  if (g || !canDraw(e) || e.target.closest('.text-edit, .inline-clip')) return;
   const scaling = onHandle(e);
   const i = scaling ? st.sel.page : pageAt(e.target);
   if (i < 0) { clearSel(); return; }
@@ -804,9 +805,10 @@ wrapEl.addEventListener('pointerdown', e => {
   closeTextEdit();
   const [x, y, scale] = toPage(e, i);
   const held = scaling || st.tool === 'eraser' ? null : placedAt(i, x, y, scale);
+  const off = !!st.sel && !scaling && !held && st.tool !== 'select'; // 選択を外すタップ。その場で離したら何も描かない
   if (!scaling && !held && st.tool !== 'select') clearSel();
   const svg = st.pageEls[i].querySelector('svg.ink');
-  g = { i, id: e.pointerId, pen: e.pointerType !== 'touch', tool: st.tool, from: st.tool, x0: x, y0: y, scale, before: ink.clone(items(i)), moved: false };
+  g = { i, id: e.pointerId, pen: e.pointerType !== 'touch', tool: st.tool, from: st.tool, x0: x, y0: y, scale, before: ink.clone(items(i)), moved: false, off };
   try { wrapEl.setPointerCapture(e.pointerId); } catch (_) { /* 無視 */ }
 
   if (scaling) grab('scale');
@@ -815,12 +817,13 @@ wrapEl.addEventListener('pointerdown', e => {
     const hl = st.tool === 'hl';
     g.item = { t: 's', id: db.uid(), k: hl ? 'hl' : 'pen', c: st.color, w: width(st.tool), p: [+x.toFixed(2), +y.toFixed(2)] };
     g.el = ink.itemSvg(g.item);
+    if (off) g.el.setAttribute('visibility', 'hidden');
     svg.appendChild(g.el);
     g.photo = [...items(i)].reverse().find(it => isPhoto(it, i) && ink.hit(it, x, y, 0));
     Object.assign(g, { hx: e.clientX, hy: e.clientY, still: performance.now(), press: e.pressure });
     g.timer = setInterval(checkHold, 50);
   } else if (st.tool === 'eraser') {
-    eraseAt(i, x, y, scale);
+    if (!off) eraseAt(i, x, y, scale);
   } else if (st.tool === 'select') {
     const b = st.sel?.page === i ? ink.unionBox(selItems()) : null;
     if (b && x >= b.x - 8 && x <= b.x + b.w + 8 && y >= b.y - 8 && y <= b.y + b.h + 8) grab('move');
@@ -834,7 +837,9 @@ wrapEl.addEventListener('pointerdown', e => {
 
 // 線を引いたままペンを止めるか、止めて強く押すと、きれいな図形に直す
 const HOLD_MS = 550, PRESS_MS = 150, PRESS = 0.8;
+const TAP = 12; // これより動かなければタップとみなす（画面のpx）
 function checkHold() {
+  if (g?.off) return;
   if (g?.photo && g.item && !g.moved && performance.now() - g.still > 450) { // 写真の上で押し続けた
     clearInterval(g.timer);
     g.el.remove(); g.item = null;
@@ -861,10 +866,12 @@ wrapEl.addEventListener('pointermove', e => {
   for (const ev of (evs.length ? evs : [e])) {
     const [x, y, scale] = toPage(ev, g.i);
     if (Math.hypot(x - g.x0, y - g.y0) * scale > 4) g.moved = true;
+    if (g.off && Math.hypot(x - g.x0, y - g.y0) * scale > TAP) { g.off = false; g.el?.removeAttribute('visibility'); } // 大きく動いたら、ふつうに書き始めたとみなす
     if (g.item) {
       const p = g.item.p, lx = p[p.length - 2], ly = p[p.length - 1];
       if (Math.hypot(x - lx, y - ly) * scale >= 1) p.push(+x.toFixed(2), +y.toFixed(2));
     } else if (g.tool === 'eraser') {
+      if (g.off) continue;
       eraseAt(g.i, x, y, scale);
     } else if (g.mode === 'lasso') {
       g.poly.push(x, y);
@@ -896,7 +903,7 @@ function endGesture(e, cancel) {
   const [x, y] = toPage(e, i);
   clearInterval(g.timer);
   if (g.item) {
-    if (!cancel) { items(i).push(g.item); commit(i, g.before); }
+    if (!cancel && !g.off) { items(i).push(g.item); commit(i, g.before); }
     drawPage(i);
   } else if (g.tool === 'eraser') {
     g.ring?.remove();
@@ -921,7 +928,7 @@ function endGesture(e, cancel) {
     const hits = cancel ? [] : g.moved ? items(i).filter(it => ink.inLasso(it, g.poly))
       : [...items(i)].reverse().filter(it => ink.hit(it, x, y, 6 / g.scale)).slice(0, 1);
     setSel(i, withGroups(i, hits));
-  } else if (g.tool === 'text' && !cancel) {
+  } else if (g.tool === 'text' && !cancel && !g.off) {
     openTextEdit(i, { t: 'x', id: db.uid(), x: +x.toFixed(2), y: +(y - width('text') * 0.7).toFixed(2), v: '', c: st.color, s: width('text') }, false);
   }
   g = null;
@@ -985,7 +992,7 @@ wrapEl.addEventListener('touchstart', e => {
     e.preventDefault();
     return;
   }
-  if (st.tool === 'hand' || e.target.closest?.('.add-page') || e.target.closest?.('.media-open')) return;
+  if (st.tool === 'hand' || e.target.closest?.('.add-page') || e.target.closest?.('.media-open, .inline-clip')) return;
   if ([...e.touches].some(isPen) || !st.penOnly) e.preventDefault();
 }, { passive: false });
 wrapEl.addEventListener('touchmove', e => {
@@ -997,7 +1004,7 @@ wrapEl.addEventListener('touchmove', e => {
     return;
   }
   if (g?.pen) { e.preventDefault(); return; }
-  if (st.tool === 'hand' || e.target.closest?.('.add-page') || e.target.closest?.('.media-open')) return;
+  if (st.tool === 'hand' || e.target.closest?.('.add-page') || e.target.closest?.('.media-open, .inline-clip')) return;
   if ([...e.touches].some(isPen) || !st.penOnly) e.preventDefault();
 }, { passive: false });
 // 指で2回たたくと元に戻す。ペンで書いている間や直後は、手のひらの誤操作を避けるため効かない
@@ -1010,7 +1017,7 @@ function toast(msg, ms = 900) {
 }
 wrapEl.addEventListener('touchstart', e => {
   const t = e.touches[0];
-  tap = e.touches.length === 1 && !isPen(t) && !(t.radiusX > 40) && (st.penOnly || st.tool === 'hand') && !e.target.closest?.('.media-open, .add-page, .text-edit')
+  tap = e.touches.length === 1 && !isPen(t) && !(t.radiusX > 40) && (st.penOnly || st.tool === 'hand') && !e.target.closest?.('.media-open, .inline-clip, .add-page, .text-edit')
     ? { x: t.clientX, y: t.clientY, at: performance.now() } : null;
   if (!tap) tapPrev = null;
 }, { passive: true });
@@ -1020,6 +1027,7 @@ wrapEl.addEventListener('touchend', () => {
   const now = performance.now(), t = tap;
   tap = null;
   if (!t || now - t.at > 250 || now - lastPen < 700) { tapPrev = null; return; }
+  if (st.sel) clearSel(); // 指のタップでも選択を外せる
   if (tapPrev && t.at - tapPrev.end < 320 && Math.hypot(t.x - tapPrev.x, t.y - tapPrev.y) < 45) {
     tapPrev = null;
     if (st.undo.length) { $('undo').click(); toast('元に戻しました'); } else toast('これ以上戻せません');
@@ -1190,7 +1198,7 @@ async function saveFile(title, vids) {
   try {
     closeTextEdit();
     if (!(st.saveTo && (st.saveTo !== 'dir' || canDir)) && !await chooseSaveTo()) return;
-    const name = safeName(`${title}.daihon`);
+    const name = safeName(`${title}.ks`);
     let dir = null;
     if (st.saveTo === 'dir') {
       dir = await db.getSaveDir();
@@ -1244,7 +1252,7 @@ $('mShareApp').onclick = async () => {
     ...(navigator.share ? [{ label: 'リンクを送る', value: 'share', primary: true }] : []),
   ], { body: box });
   if (v === 'share') {
-    try { await navigator.share({ title: '台本ノート', text: '台本に書き込めるアプリです。Safari で開いて「ホーム画面に追加」すると使いやすくなります。', url: APP_URL }); } catch (e) { if (e.name !== 'AbortError') console.error(e); }
+    try { await navigator.share({ title: 'ks_note', text: '台本に書き込めるアプリです。Safari で開いて「ホーム画面に追加」すると使いやすくなります。', url: APP_URL }); } catch (e) { if (e.name !== 'AbortError') console.error(e); }
   } else if (v === 'copy') {
     try { await navigator.clipboard.writeText(APP_URL); toast('コピーしました'); } catch (e) { say(APP_URL); }
   }
@@ -1701,6 +1709,8 @@ function hideOverview(i) {
 $('ovBtn').onclick = () => { ovFrom = currentPage(); showOverview(ovFrom); };
 $('ovClose').onclick = () => hideOverview(st.pageEls[ovFrom] ? ovFrom : st.notes.order[0]);
 
+const icon = d => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+
 // ---------------- Q（きっかけ） ----------------
 function dropAt(cx, cy) {
   const page = document.elementFromPoint(cx, cy)?.closest('.page');
@@ -2054,7 +2064,7 @@ async function storeMedia(ids, file) {
   } finally { busy(false); }
 }
 
-// ---- 動画・音のファイル（台本ノート用ファイルには入らないので、別に渡して、受け取った側でつなぐ） ----
+// ---- 動画・音のファイル（保存した台本のファイルには入らないので、別に渡して、受け取った側でつなぐ） ----
 const sameName = (a, b) => a.normalize('NFC').toLowerCase() === b.normalize('NFC').toLowerCase();
 // 選ばれたファイルが、どの動画・音のものか。名前で決め、同じ名前が複数あるときは大きさで見分ける。名前が変わっていても、大きさが同じなら同じものとみなす
 function matchMedia(list, file) {
@@ -2183,6 +2193,7 @@ function toggleSound(it) {
   stopSound(); closeSoundEdit();
   const url = mediaUrls.get(it.f);
   if (!url) { mediaDialog(`「${it.fn || '音'}」は、この端末にまだ入っていません。\nファイルを選ぶと再生できます。`); return; }
+  inline?.v.pause();
   playing = it.id;
   sound.src = url;
   if (it.ta) cueAt(sound, it.ta); // 決めた始まりから（決めていなければ頭から）
@@ -2289,6 +2300,7 @@ function placePlayer() {
 window.addEventListener('resize', placePlayer);
 let playerEnd = null;
 function closePlayer() {
+  closeInline();
   const end = playerEnd; playerEnd = null; end?.();
   const v = $('playerBody').querySelector('video');
   if (v) { v.onerror = null; v.pause(); v.removeAttribute('src'); v.load(); }
@@ -2317,9 +2329,55 @@ function useFrame(id, v) {
   toast('台本の絵を、この場面に替えました', 1500);
 }
 
+const CAMERA = '<path d="M4 8h3.5l1.5-2.5h6L16.5 8H20a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.6"/>';
+// 動画を、台本に置いた場所と大きさのまま再生する。画面のどこかを押すと一時停止、もう一度押すと続き
+let inline = null; // { id, i, v, box }
+function closeInline() {
+  if (!inline) return;
+  const { v, box } = inline;
+  inline = null;
+  v.onerror = v.onended = v.onpause = v.onplay = null;
+  v.pause(); v.removeAttribute('src'); v.load();
+  box.remove();
+}
+// 動かした・大きさを変えた・元に戻したときに、絵の場所に合わせる
+function placeInline() {
+  const it = items(inline.i).find(v => v.id === inline.id), s = st.sizes[inline.i], b = inline.box;
+  if (!it?.f) { closeInline(); return; }
+  Object.assign(b.style, { left: `${it.x / s.w * 100}%`, top: `${it.y / s.h * 100}%`, width: `${it.w / s.w * 100}%`, height: `${it.h / s.h * 100}%` });
+}
+function playInline(it) {
+  const url = mediaUrls.get(it.f), page = findItem(it.id);
+  if (!url || !page) { openMedia(it); return; }
+  stopSound(); closePlayer();
+  const v = document.createElement('video'), box = document.createElement('div');
+  Object.assign(v, { playsInline: true, src: url });
+  v.setAttribute('playsinline', '');
+  box.className = 'inline-clip';
+  const add = (cls, label, d, fn) => {
+    const b = document.createElement('button');
+    b.className = cls; b.title = label; b.setAttribute('aria-label', label); b.innerHTML = icon(d);
+    b.onclick = e => { e.stopPropagation(); fn(); };
+    box.append(b);
+  };
+  box.append(v);
+  add('ic-close', '動画を閉じる', '<path d="M6 6l12 12M18 6L6 18"/>', closeInline);
+  add('ic-grab', 'この場面を台本の絵にする', CAMERA, () => useFrame(it.id, v));
+  add('ic-window', '左上の窓で見る', '<rect x="3" y="4.5" width="18" height="15" rx="1.5"/><path d="M3 12h9V4.5"/>', () => { const t = v.currentTime, now = findItem(it.id)?.it || it; openMedia(now); const w = $('playerBody').querySelector('video'); if (w) cueAt(w, t); });
+  box.onclick = () => { if (v.paused) { stopSound(); v.play().catch(() => { /* もう一度押してもらう */ }); } else v.pause(); };
+  v.onpause = v.onplay = () => box.classList.toggle('paused', v.paused);
+  v.onended = closeInline;
+  v.onerror = () => { closeInline(); say('この動画は再生できませんでした。MP4（H.264）に変えて試してください。'); };
+  inline = { id: it.id, i: page.i, v, box };
+  placeInline();
+  clearSel();
+  st.pageEls[page.i].append(box);
+  v.play().catch(() => box.classList.add('paused'));
+}
+
 function openMedia(it) {
   if (it.f && it.ft === 'a') { $('playerBody').querySelector('video')?.pause(); toggleSound(it); return; }
-  stopSound();
+  stopSound(); closeInline();
   if (it.f) {
     const url = mediaUrls.get(it.f), v = document.createElement('video');
     if (!url) { mediaDialog(`「${it.fn || '動画'}」は、この端末にまだ入っていません。\nファイルを選ぶと再生できます。`); return; }
@@ -2329,7 +2387,7 @@ function openMedia(it) {
     const wrap = document.createElement('div'), grabBtn = document.createElement('button');
     wrap.className = 'clip-wrap'; grabBtn.className = 'grab-frame';
     grabBtn.title = 'この場面を台本の絵にする'; grabBtn.setAttribute('aria-label', grabBtn.title);
-    grabBtn.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3.5l1.5-2.5h6L16.5 8H20a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.6"/></svg>';
+    grabBtn.innerHTML = icon(CAMERA);
     grabBtn.onclick = () => useFrame(it.id, v);
     wrap.append(v, grabBtn);
     openPlayer(it.fn || '動画', wrap);
@@ -2355,7 +2413,6 @@ const calc = initCalc(() => (document.querySelector('.screen:not([hidden]) .bar'
 
 // ---------------- 起動 ----------------
 loadPrefs();
-const icon = d => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 initPalette({
   ask,
   fixed: [

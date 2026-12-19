@@ -319,3 +319,14 @@ iframe.clip { aspect-ratio: 16 / 9; border: 0; }
 .pal-fixed .ic { width: 36px; height: 36px; }
 .pal-box .ic { width: 70%; height: 80%; }
 .menu > * { flex-shrink: 0; }
+
+/* 台本の上で、置いた場所のまま再生する動画 */
+.inline-clip { position: absolute; container-type: size; cursor: pointer; touch-action: manipulation; }
+.inline-clip video { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.inline-clip button { position: absolute; width: clamp(24px, 34cqh, 44px); height: clamp(24px, 34cqh, 44px); margin: 3px; padding: 0; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.5); border-radius: 50%; background: rgba(20,24,31,.8); color: #fff; cursor: pointer; }
+.inline-clip button .ic { width: 62%; height: 62%; }
+.inline-clip .ic-close { right: 0; top: 0; }
+.inline-clip .ic-grab { right: 0; bottom: 0; }
+.inline-clip .ic-window { left: 0; bottom: 0; }
+.inline-clip:not(.paused) .ic-grab, .inline-clip:not(.paused) .ic-window { display: none; }
+.inline-clip.paused::after { content: ""; position: absolute; left: 50%; top: 50%; translate: -35% -50%; border: solid transparent; border-width: 12px 0 12px 20px; border-left-color: #fff; filter: drop-shadow(0 0 3px #000); pointer-events: none; }
