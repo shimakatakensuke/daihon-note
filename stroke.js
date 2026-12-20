@@ -8,6 +8,12 @@ export const refine = (raw, tol, gap) => fill(smooth(raw, tol), gap);
 export function smooth(raw, tol) {
   const n = raw.length / 2, q = raw.slice();
   if (n < 3) return q;
+  // 点がまばらな（速く書いた）所は、丸めの影響が小さいので、あまり動かさない。動かすと丸みが縮む
+  const room = new Float64Array(n);
+  for (let i = 1; i < n - 1; i++) {
+    const d = (Math.hypot(raw[2 * i] - raw[2 * i - 2], raw[2 * i + 1] - raw[2 * i - 1]) + Math.hypot(raw[2 * i + 2] - raw[2 * i], raw[2 * i + 3] - raw[2 * i + 1])) / 2;
+    room[i] = tol * Math.min(1, 5 * tol / (d || 1));
+  }
   // 曲がり方が急に変わらないように、前後2点ずつから決める（前後1点の平均だと、丸い字が内側へ縮む）
   const last = n - 1;
   for (let k = 0; k < 2 && tol > 0; k++) {
@@ -15,7 +21,7 @@ export function smooth(raw, tol) {
     for (let r = 0; r < 40; r++) {
       for (let m = 1; m < last; m++) {
         const i = r % 2 ? last - m : m, j = 2 * i + k, v = (4 * (q[j - 2] + q[j + 2]) - g(i - 2) - g(i + 2)) / 6;
-        q[j] = Math.max(raw[j] - tol, Math.min(raw[j] + tol, q[j] + 1.2 * (v - q[j])));
+        q[j] = Math.max(raw[j] - room[i], Math.min(raw[j] + room[i], q[j] + 1.2 * (v - q[j])));
       }
     }
   }
@@ -28,7 +34,7 @@ export function fill(q, gap) {
   if (n < 3) return q.slice();
   const out = [q[0], q[1]], at = i => [q[2 * Math.max(0, Math.min(n - 1, i))], q[2 * Math.max(0, Math.min(n - 1, i)) + 1]];
   for (let i = 0; i < n - 1; i++) {
-    const a = at(i - 1), b = at(i), c = at(i + 1), d = at(i + 2), l = Math.hypot(c[0] - b[0], c[1] - b[1]), parts = Math.min(8, Math.ceil(l / gap));
+    const a = at(i - 1), b = at(i), c = at(i + 1), d = at(i + 2), l = Math.hypot(c[0] - b[0], c[1] - b[1]), parts = Math.min(40, Math.ceil(l / gap));
     if (parts > 1) {
       // 点を通る曲線（向きは、前後の点との間隔に合わせる。間隔が違っても、ふくらみすぎない）
       const la = Math.sqrt(Math.hypot(b[0] - a[0], b[1] - a[1])) || 1e-3, lb = Math.sqrt(l), lc = Math.sqrt(Math.hypot(d[0] - c[0], d[1] - c[1])) || 1e-3;

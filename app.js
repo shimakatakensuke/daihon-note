@@ -12,6 +12,7 @@ import { initCalc, floatWin, quick } from './calc.js';
 import { initToc, moveToc } from './toc.js';
 import { LOOKS, paint } from './paper.js';
 import { Trail } from './stroke.js';
+import { penTest } from './pentest.js';
 import { printedPages, pageNames, plain, indexPage, findIn, urlsIn, looksUrl } from './find.js';
 import { readPage, loose } from './pageread.js';
 import { initCalendar } from './calendar.js';
@@ -971,9 +972,8 @@ const wrapEl = $('pages');
 let g = null; // いま進行中の操作
 
 function pageAt(target) { const p = target.closest?.('.page'); return p ? +p.dataset.i : -1; }
-function toPage(e, i) {
-  const svg = st.pageEls[i].querySelector('svg.ink');
-  const r = svg.getBoundingClientRect();
+const inkRect = i => st.pageEls[i].querySelector('svg.ink').getBoundingClientRect();
+function toPage(e, i, r = inkRect(i)) {
   const s = st.sizes[i];
   return [(e.clientX - r.left) / r.width * s.w, (e.clientY - r.top) / r.height * s.h, r.width / s.w];
 }
@@ -1066,6 +1066,7 @@ wrapEl.addEventListener('pointerdown', e => {
     const hl = st.tool === 'hl';
     g.item = { t: 's', id: db.uid(), k: hl ? 'hl' : 'pen', c: st.color, w: width(st.tool), p: [+x.toFixed(2), +y.toFixed(2)] };
     g.trail = new Trail(x, y);
+    g.rect = inkRect(i);
     g.trail.whole = Number.isInteger(e.clientX) && Number.isInteger(e.clientY);
     g.el = ink.itemSvg(g.item);
     if (off) g.el.setAttribute('visibility', 'hidden');
@@ -1107,6 +1108,19 @@ function checkHold() {
   } else if (wait >= HOLD_MS) g.still = Infinity; // 次に動くまで試さない
 }
 
+// 線の点を足す。ここでは受け取るだけにして、描くのは画面の更新1回につき1回にする
+// （知らせのたびに描くと、iPad の処理が間に合わず、速い線の途中の点が届かなくなる）
+function trailAdd(ev, x, y, scale) {
+  const [lx, ly] = g.trail.last;
+  if (!Number.isInteger(ev.clientX) || !Number.isInteger(ev.clientY)) g.trail.whole = false;
+  if (Math.hypot(x - lx, y - ly) * scale >= 0.5) g.trail.add(x, y);
+}
+function inkFrame() {
+  g.rect = inkRect(g.i);
+  g.item.p = g.trail.live(1 / g.scale);
+  g.el.setAttribute('d', ink.pathD(g.item.p));
+}
+
 wrapEl.addEventListener('pointermove', e => {
   if (!g || e.pointerId !== g.id) return;
   e.preventDefault();
@@ -1115,13 +1129,11 @@ wrapEl.addEventListener('pointermove', e => {
   if (g.item && Math.hypot(e.clientX - g.hx, e.clientY - g.hy) > 5) { g.hx = e.clientX; g.hy = e.clientY; g.still = performance.now(); }
   const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
   for (const ev of (evs.length ? evs : [e])) {
-    const [x, y, scale] = toPage(ev, g.i);
+    const [x, y, scale] = toPage(ev, g.i, g.rect);
     if (Math.hypot(x - g.x0, y - g.y0) * scale > 4) g.moved = true;
     if (g.off && g.tool !== 'eraser' && Math.hypot(x - g.x0, y - g.y0) * scale > TAP) { g.off = false; g.el?.removeAttribute('visibility'); } // 大きく動いたら、ふつうに書き始めたとみなす。消しゴムは、うっかり消さないよう、選択を外すだけにする
     if (g.item) {
-      const [lx, ly] = g.trail.last;
-      if (!Number.isInteger(ev.clientX) || !Number.isInteger(ev.clientY)) g.trail.whole = false;
-      if (Math.hypot(x - lx, y - ly) * scale >= 0.5) g.trail.add(x, y);
+      trailAdd(ev, x, y, scale);
     } else if (g.tool === 'eraser') {
       if (g.off) continue;
       eraseAt(g.i, x, y, scale);
@@ -1130,7 +1142,10 @@ wrapEl.addEventListener('pointermove', e => {
     }
     g.x = x; g.y = y;
   }
-  if (g.item) { g.item.p = g.trail.live(1 / g.scale); g.el.setAttribute('d', ink.pathD(g.item.p)); }
+  if (g.item) {
+    const me = g;
+    me.raf ||= requestAnimationFrame(() => { me.raf = 0; if (g === me && me.item && !me.snapped) inkFrame(); });
+  }
   else if (g.mode === 'lasso') {
     let d = '';
     for (let k = 0; k < g.poly.length; k += 2) d += `${k ? 'L' : 'M'}${g.poly[k].toFixed(1)} ${g.poly[k + 1].toFixed(1)}`;
@@ -1159,8 +1174,10 @@ wrapEl.addEventListener('pointermove', e => {
 function endGesture(e, cancel) {
   if (!g || e.pointerId !== g.id) return;
   const { i } = g;
-  const [x, y] = toPage(e, i);
+  const [x, y, now] = toPage(e, i);
   clearInterval(g.timer);
+  cancelAnimationFrame(g.raf);
+  if (g.item && g.moved && !g.snapped && !cancel) trailAdd(e, x, y, now); // 離した所まで
   if (g.item) {
     if (!cancel && !g.off) { if (!g.snapped) g.item.p = g.trail.done(1 / g.scale); items(i).push(g.item); commit(i, g.before); }
     drawPage(i);
@@ -1535,6 +1552,7 @@ $('mSaveAs').onclick = async () => {
 
 // ---- アプリを人に教える ----
 const APP_URL = 'https://shimakatakensuke.github.io/daihon-note/';
+$('mPenTest').onclick = () => { $('menu').hidden = true; penTest(ask); };
 $('mShareApp').onclick = async () => {
   $('menu').hidden = true;
   const box = document.createElement('div'), qr = new Image(), url = document.createElement('p');

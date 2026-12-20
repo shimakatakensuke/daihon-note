@@ -472,3 +472,4 @@ svg.ink .find-box.on { fill: #ff8a00; fill-opacity: .55; stroke: #e0262b; stroke
 .doc-card .filed { color: var(--muted); font-size: 13px; }
 .doc-card .filed.lack { color: #ffc46b; }
 .unfiled-note { margin: 0 0 16px; padding: 10px 14px; border-left: 4px solid var(--warn); border-radius: 6px; background: var(--bar2); font-size: 14px; }
+.pen-info { margin: 0; font: inherit; font-size: 14px; line-height: 1.7; white-space: pre-wrap; text-align: left; }

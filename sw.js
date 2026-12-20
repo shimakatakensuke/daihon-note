@@ -1,6 +1,6 @@
 // オフラインでも開けるように、アプリとライブラリをキャッシュする
-const CACHE = 'daihon-note-v30';
-const APP = ['./', 'index.html', 'style.css', 'app.js', 'db.js', 'lib.js', 'ink.js', 'io.js', 'migrate.js', 'bundle.js', 'shapes.js', 'palette.js', 'overview.js', 'q.js', 'ocr.js', 'media.js', 'calc.js', 'calendar.js', 'toc.js', 'paper.js', 'stroke.js', 'mark.js', 'zip.js', 'find.js', 'pageread.js', 'qr.svg', 'manifest.json', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'daihon-note-v31';
+const APP = ['./', 'index.html', 'style.css', 'app.js', 'db.js', 'lib.js', 'ink.js', 'io.js', 'migrate.js', 'bundle.js', 'shapes.js', 'palette.js', 'overview.js', 'q.js', 'ocr.js', 'media.js', 'calc.js', 'calendar.js', 'toc.js', 'paper.js', 'stroke.js', 'pentest.js', 'mark.js', 'zip.js', 'find.js', 'pageread.js', 'qr.svg', 'manifest.json', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(APP.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
