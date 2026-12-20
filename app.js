@@ -3153,6 +3153,12 @@ initPalette({
 db.persist();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => { /* 使えない環境 */ });
+  // ネットなしで使うためのものが、全部そろったかを一覧の下に出す
+  navigator.serviceWorker.ready.then(r => {
+    const c = new MessageChannel();
+    c.port1.onmessage = e => { $('offline').textContent = e.data ? '・ネットなしでも使えます' : '・ネットなしで使う準備が、まだできていません。ネットにつないで開き直してください'; };
+    r.active.postMessage('ready?', [c.port2]);
+  }).catch(() => { /* 使えない環境 */ });
 }
 renderHome();
 window.ksReady = true; // 起動できた（index.html の見張りが見る）
