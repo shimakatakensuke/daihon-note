@@ -97,16 +97,43 @@ export const putWords = list => tx('notes', 'readwrite', s => { s.put(list, WORD
 const MEDIA = 'media:';
 export const putMedia = (id, blob, name) => tx('pdfs', 'readwrite', s => { s.put({ blob, name, at: Date.now() }, MEDIA + id); });
 export const getMedia = id => tx('pdfs', 'readonly', s => req(s.get(MEDIA + id)));
-// どの台本の、どの版からも使われていない動画と音を消す。入れたばかり（minAge ミリ秒以内）のものは残す
-export async function cleanMedia(minAge) {
-  const keys = (await tx('pdfs', 'readonly', s => req(s.getAllKeys()))).filter(k => String(k).startsWith(MEDIA));
-  if (!keys.length) return;
+const mediaKeys = async () => (await tx('pdfs', 'readonly', s => req(s.getAllKeys()))).filter(k => String(k).startsWith(MEDIA));
+async function usedKeys() {
   const used = new Set();
   for (const d of await listDocs()) for (const v of d.versions) {
     for (const list of Object.values((await getNotes(v.vid)).pages)) for (const it of list) if (it.f) used.add(MEDIA + it.f);
   }
+  return used;
+}
+// 端末にある動画と音の一覧 → [{ id, name, size, used: どれかの台本で使っているか }]
+export async function listMedia() {
+  const keys = await mediaKeys(), used = keys.length ? await usedKeys() : null, out = [];
+  for (const k of keys) { const m = await tx('pdfs', 'readonly', s => req(s.get(k))); if (m?.blob) out.push({ id: k.slice(MEDIA.length), name: m.name || '', size: m.blob.size, used: used.has(k) }); }
+  return out;
+}
+// 残しておく動画と音の番号。ファイルに保存した台本のものは、台本を消しても残し、そのファイルを開いたときに自動でつなぐ
+const KEPT = '__keptMedia';
+const getKept = async () => new Set((await tx('notes', 'readonly', s => req(s.get(KEPT)))) || []);
+export async function keepMedia(ids) {
+  if (!ids.length) return;
+  const set = await getKept();
+  for (const id of ids) set.add(id);
+  await tx('notes', 'readwrite', s => { s.put([...set], KEPT); });
+}
+export const deleteMedia = ids => tx('pdfs', 'readwrite', s => { for (const id of ids) s.delete(MEDIA + id); });
+// 残すのをやめる。使っている台本がなければ、次の cleanMedia で消える
+export async function unkeepMedia(ids) {
+  const set = await getKept();
+  for (const id of ids) set.delete(id);
+  await tx('notes', 'readwrite', s => { s.put([...set], KEPT); });
+}
+// どの台本の、どの版からも使われていない動画と音を消す。入れたばかり（minAge ミリ秒以内）のものと、残しておくものは消さない
+export async function cleanMedia(minAge) {
+  const keys = await mediaKeys();
+  if (!keys.length) return;
+  const used = await usedKeys(), kept = await getKept();
   for (const k of keys) {
-    if (used.has(k)) continue;
+    if (used.has(k) || kept.has(k.slice(MEDIA.length))) continue;
     const m = await tx('pdfs', 'readonly', s => req(s.get(k)));
     if (Date.now() - (m?.at || 0) >= minAge) await tx('pdfs', 'readwrite', s => { s.delete(k); });
   }

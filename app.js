@@ -3,7 +3,7 @@ import { openPdf, renderPage } from './lib.js';
 import * as ink from './ink.js';
 import { readPageAnnots, countAnnots, exportPdf, appendPages, removePage, blankPdf } from './io.js';
 import * as mig from './migrate.js';
-import { isBundle, packDoc, unpackDoc, usedMedia } from './bundle.js';
+import { isBundle, packDoc, unpackDoc, usedMedia, linkLocal } from './bundle.js';
 import { cleanShape } from './shapes.js';
 import { initPalette, recolorPalette } from './palette.js';
 import { openOverview, closeOverview } from './overview.js';
@@ -116,13 +116,39 @@ async function renderHome() {
       if (n && n.trim()) { d.name = n.trim(); await db.putDoc(d); renderHome(); }
     };
     li.querySelector('[data-a=del]').onclick = async () => {
-      const has = (await usedMedia(d.versions.map(x => x.vid))).some(m => m.have);
-      const ok = await ask(`「${d.name}」を削除します。書き込みも全部消え、元に戻せません。${has ? '\n\n取り込んだ動画・音も、この端末から消えます。保存したファイルには入っていないので、元のファイルがあるか確かめてください。' : ''}`, [{ label: 'やめる', value: false }, { label: '削除する', value: true, primary: true }]);
-      if (ok) { await db.deleteDoc(d); st.clip = null; renderHome(); db.cleanMedia(0).catch(console.error); }
+      const ids = (await usedMedia(d.versions.map(x => x.vid))).filter(m => m.have).map(m => m.f), has = ids.length > 0;
+      const ok = await ask(`「${d.name}」を削除します。書き込みも全部消え、元に戻せません。${has ? '\n\n取り込んだ動画・音は、残しておくと、保存したファイルを開いたときに自動でつながります。' : ''}`, [{ label: 'やめる', value: null }, ...(has ? [{ label: '動画・音も消す', value: 'all' }] : []), { label: has ? '台本だけ消す' : '削除する', value: 'doc', primary: true }]);
+      if (ok) { await (ok === 'all' ? db.unkeepMedia(ids) : db.keepMedia(ids)); await db.deleteDoc(d); st.clip = null; await db.cleanMedia(0).catch(console.error); renderHome(); }
     };
     ul.appendChild(li);
   }
+  showLeft().catch(console.error);
 }
+// どの台本でも使っていないが、残してある動画・音
+async function showLeft() {
+  const left = (await db.listMedia()).filter(m => !m.used), b = $('leftMedia');
+  b.hidden = !left.length;
+  b.textContent = `台本で使っていない動画・音 ${left.length}個（${sizeText(left.reduce((a, m) => a + m.size, 0))}）を整理…`;
+}
+$('leftMedia').onclick = async () => {
+  for (;;) {
+    const left = (await db.listMedia()).filter(m => !m.used);
+    if (!left.length) break;
+    const rows = document.createElement('div');
+    rows.className = 'media-list';
+    for (const m of left) {
+      const row = document.createElement('div'), name = document.createElement('span'), size = document.createElement('small'), del = document.createElement('button');
+      name.textContent = m.name || '（名前なし）'; size.textContent = sizeText(m.size);
+      del.className = 'btn'; del.textContent = '消す'; del.onclick = () => st.closeDlg([m.id]);
+      row.append(name, size, del); rows.append(row);
+    }
+    const ids = await ask('保存した台本を開いたときにつなぐため、残してある動画・音です。\n消すと、その台本では選び直しになります。', [{ label: '全部消す', value: left.map(m => m.id) }, { label: '閉じる', value: null, primary: true }], { body: rows });
+    if (!ids) break;
+    await db.unkeepMedia(ids);
+    await db.deleteMedia(ids);
+  }
+  showLeft();
+};
 
 async function makeThumb(pdf) {
   const page = await pdf.getPage(1);
@@ -257,10 +283,14 @@ async function openBundle(f, media = []) {
   doc.thumb = await makeThumb(p);
   p.destroy();
   await db.putDoc(doc);
+  const vids = doc.versions.map(v => v.vid);
+  await linkLocal(vids);
   busy(false);
   await openDoc(doc.id);
   if (dropped) await ask(`読み取れない書き込みが ${dropped} 件あり、取り除きました。`, [{ label: 'OK', value: true, primary: true }]);
-  if ((await usedMedia(doc.versions.map(v => v.vid))).some(m => !m.have)) mediaDialog('この台本では、動画や音を使っています。\nメディアの zip を選ぶと、再生できるようになります。', media.length ? media : null);
+  const used = await usedMedia(vids);
+  if (used.length && used.every(m => m.have)) toast('この端末にある動画・音をつなぎました', 2200);
+  if (used.some(m => !m.have)) mediaDialog('この台本では、動画や音を使っています。\nメディアの zip を選ぶと、再生できるようになります。', media.length ? media : null);
 }
 
 // ---------------- 台本ビュー ----------------

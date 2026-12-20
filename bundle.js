@@ -19,9 +19,25 @@ export async function usedMedia(vids) {
   return [...out.values()];
 }
 
+// 中身のない動画・音に、この端末にある同じもの（名前と大きさが同じ）をつなぐ。別の台本で取り込んだものも使える
+export async function linkLocal(vids) {
+  const lack = (await usedMedia(vids)).filter(m => !m.have && m.fn && m.fz);
+  if (!lack.length) return;
+  const local = await db.listMedia(), to = new Map();
+  for (const m of lack) { const hit = local.find(v => v.size === m.fz && v.name.normalize('NFC') === m.fn.normalize('NFC')); if (hit) to.set(m.f, hit.id); }
+  if (!to.size) return;
+  for (const vid of vids) {
+    const notes = await db.getNotes(vid);
+    let n = 0;
+    for (const list of Object.values(notes.pages)) for (const it of list) if (to.has(it.f)) { it.f = to.get(it.f); n++; }
+    if (n) await db.putNotes(vid, notes);
+  }
+}
+
 // vids に入っている版だけを書き出す。動画と音は中身を入れず、番号・名前・大きさだけを書き込みに残す
 export async function packDoc(doc, vids, name = doc.name) {
-  const size = new Map((await usedMedia(vids)).map(m => [m.f, m.fz]));
+  const media = await usedMedia(vids), size = new Map(media.map(m => [m.f, m.fz]));
+  await db.keepMedia(media.filter(m => m.have).map(m => m.f)); // このファイルを開き直したときのために、端末に残しておく
   const vs = doc.versions.filter(v => vids.includes(v.vid));
   const pdfs = [];
   const versions = [];
