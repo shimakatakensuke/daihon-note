@@ -2,7 +2,7 @@
 import { bbox } from './ink.js';
 
 const isWhole = it => it.t === 'n' && !!it.q; // 自動で Q1, Q2, … と振る Q
-// 小数点の Q（Q1.5 など）。番号は選んだまま変えない。印は番号の形だけなので、前の版で開いても同じ番号で出る
+// 小数点の Q（Q1.5 など）。小数点の後ろは選んだまま変えず、前の整数だけ、すぐ前の Q に合わせる。印は番号の形だけなので、前の版で開いても同じ番号で出る
 export const isDec = it => it.t === 'n' && !it.q && !it.a && /^Q\d+\.\d$/.test(it.n);
 export const isQ = it => isWhole(it) || isDec(it);
 export const isAuto = it => it.t === 'n' && !!it.a; // 自動で 1, 2, 3 … と振る番号（Q とは別に数える）
@@ -17,15 +17,23 @@ export function sortQ(list, is = isQ) {
   return rows.flatMap(r => r.sort((a, b) => a.x - b.x));
 }
 
+// 同じページで、it より前にある（整数の）Q の数
+const before = (list, it) => sortQ([...list.filter(v => v.id !== it.id), it], v => v === it || isWhole(v)).indexOf(it);
+
 // 全部のページを通して、Q1, Q2, … と 1, 2, … をそれぞれ振り直す。番号が変わったページを返す
 export function renumber(pages, order) {
   const changed = [];
   let n = 0, m = 0;
   for (const i of order) {
     let c = false;
+    const top = n;
     for (const q of sortQ(pages[i] || [], isWhole)) {
       const v = `Q${++n}`;
       if (q.n !== v) { q.n = v; c = true; }
+    }
+    for (const d of (pages[i] || []).filter(isDec)) {
+      const v = `Q${top + before(pages[i], d)}${d.n.slice(-2)}`;
+      if (d.n !== v) { d.n = v; c = true; }
     }
     for (const a of sortQ(pages[i] || [], isAuto)) {
       const v = String(++m);
@@ -40,9 +48,8 @@ export function renumber(pages, order) {
 export function baseAt(pages, order, i, it) {
   let n = 0;
   for (const k of order) {
-    const qs = sortQ(k === i ? [...(pages[k] || []).filter(v => v.id !== it.id), it] : pages[k] || [], v => v === it || isWhole(v));
-    if (k === i) return n + qs.indexOf(it);
-    n += qs.length;
+    if (k === i) return n + before(pages[k] || [], it);
+    n += (pages[k] || []).filter(isWhole).length;
   }
   return n;
 }

@@ -2112,7 +2112,7 @@ function dropQ(cx, cy, size) {
   const at = dropAt(cx, cy);
   if (at) addItems(at.i, [{ t: 'n', q: 1, id: db.uid(), x: +at.x.toFixed(2), y: +at.y.toFixed(2), n: 'Q', c: st.hues.pen, s: NUM_BASE * size, m: '', ms: '' }]);
 }
-// 小数点の Q：すぐ前の Q に合わせて .1〜.9 を出し、選んだ番号を置く。あとから Q が増えても番号は変えない
+// 小数点の Q：すぐ前の Q に合わせて .1〜.9 を出し、選んだ番号を置く。あとから Q が増減したら、整数の部分だけ合わせる（cue.renumber）
 function dropDec(cx, cy, size) {
   const at = dropAt(cx, cy);
   if (!at) return;
@@ -3169,7 +3169,7 @@ initPalette({
   ask,
   fixed: [
     { label: 'Q', title: 'Q（上から順に番号が付く）', w: s => 20 * s, h: s => NUM_BASE * s, drop: dropQ },
-    { label: 'Q1.5', title: '小数点のQ（前のQに合わせて .1〜.9 を選ぶ。番号は自動で変わらない）', w: s => 32 * s, h: s => NUM_BASE * s, drop: dropDec },
+    { label: 'Q1.5', title: '小数点のQ（前のQに合わせて .1〜.9 を選ぶ。Qが増減すると整数だけ自動で合う）', w: s => 32 * s, h: s => NUM_BASE * s, drop: dropDec },
     { label: '1', boxed: true, title: '番号（上から順に 1, 2, 3 と付く）', w: s => 13 * s, h: s => NUM_BASE * s, drop: dropNum },
     { icon: icon('<rect x="2.5" y="6" width="19" height="12" fill="currentColor" fill-opacity=".5" stroke-width="2.4"/><path stroke="#1b1b1b" d="M8 9.5h5M10.5 9.5v5.5M14.5 11.5h3M16 11.5V15"/>'), title: '囲み（数字や言葉に落とすと、四角で囲んで塗る）', w: () => 40, h: () => 20, drop: dropMark, color: markCol },
     { icon: icon('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9l5 3-5 3z" fill="currentColor"/>'), title: '動画（ファイルやリンク）', w: () => 64, h: () => 36, drop: (x, y) => dropMedia(x, y, true), color: '#1b1b1b' },
