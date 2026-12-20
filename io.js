@@ -1,6 +1,6 @@
 // PDF に元からある書き込みの取り込み / PDF への書き出し / ページの付け足し
 import { pdfjs, pdflib, renderPage } from './lib.js';
-import { drawCanvas, bbox, pathD, MARK } from './ink.js';
+import { drawCanvas, bbox, rawBox, pathD, MARK } from './ink.js';
 import { uid } from './db.js';
 
 const SKIP = new Set(['Link', 'Widget', 'Popup']);
@@ -178,13 +178,19 @@ function pageMatrix(p) {
   return { w: b.width, h: b.height, m: [1, 0, 0, 1, b.x, b.y] };
 }
 
+// 傾き（時計回りの度）を PDF の座標（上向き）の行列にする
+function tiltMatrix(it, H) {
+  const b = rawBox(it), cx = b.x + b.w / 2, cy = H - b.y - b.h / 2, a = -it.ro * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  return [c, s, -s, c, cx - c * cx + s * cy, cy - s * cx - c * cy];
+}
+
 // リンクを付けた絵は、PDF でも押して開けるようにする
 function addLinks(L, doc, p, items) {
   const { h: H, m } = pageMatrix(p);
   const T = (x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
   for (const it of items) {
     if (it.t !== 'i' || !it.u) continue;
-    const [x0, y0] = T(it.x, H - it.y - it.h), [x1, y1] = T(it.x + it.w, H - it.y);
+    const b = bbox(it), [x0, y0] = T(b.x, H - b.y - b.h), [x1, y1] = T(b.x + b.w, H - b.y);
     p.node.addAnnot(doc.context.register(doc.context.obj({
       Type: 'Annot', Subtype: 'Link', Rect: [Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1)].map(v => +f2(v)), Border: [0, 0, 0], F: 4,
       A: { Type: 'Action', S: 'URI', URI: L.PDFString.of(it.u.replace(/\\/g, '%5C').replace(/\(/g, '%28').replace(/\)/g, '%29')) },
@@ -231,8 +237,9 @@ async function addAnnots(L, doc, p, items) {
       let img, x, y, w, h;
       if (it.t === 'i') { img = await embedImage(doc, it.src); ({ x, y, w, h } = it); }
       else ({ img, x, y, w, h } = await itemPng(doc, it));
-      const box = [x, H - y - h, x + w, H - y].map(v => +f2(v));
-      const ops = `q ${f2(w)} 0 0 ${f2(h)} ${box[0]} ${box[1]} cm /Im0 Do Q`;
+      const o = it.t === 'i' ? bbox(it) : { x, y, w, h }, tilt = it.t === 'i' && it.ro ? `${tiltMatrix(it, H).map(v => v.toFixed(5)).join(' ')} cm ` : ''; // 番号と文字は、傾けた絵になっている
+      const box = [o.x, H - o.y - o.h, o.x + o.w, H - o.y].map(v => +f2(v));
+      const ops = `q ${tilt}${f2(w)} 0 0 ${f2(h)} ${f2(x)} ${f2(H - y - h)} cm /Im0 Do Q`;
       add({
         Type: 'Annot', Subtype: 'Stamp', Name: PDFName.of('Draft'), Rect: rectOf(box), F: 4,
         AP: { N: form(box, ops, { XObject: { Im0: img.ref } }) }, NM: PDFString.of(it.id), T: author, M: now,
@@ -245,7 +252,9 @@ async function addAnnots(L, doc, p, items) {
 async function drawFlat(L, doc, p, items, font) {
   const { h: H, m } = pageMatrix(p);
   p.pushOperators(L.pushGraphicsState(), L.concatTransformationMatrix(...m));
-  for (const it of items) {
+  for (const src of items) {
+    const tilt = !!src.ro && src.t !== 's', it = tilt ? { ...src, ro: 0 } : src;
+    if (tilt) p.pushOperators(L.pushGraphicsState(), L.concatTransformationMatrix(...tiltMatrix(src, H)));
     if (it.t === 's') {
       const hl = it.k === 'hl';
       p.drawSvgPath(pathD(it.p), {
@@ -270,6 +279,7 @@ async function drawFlat(L, doc, p, items, font) {
       const r = await itemPng(doc, it);
       p.drawImage(r.img, { x: r.x, y: H - r.y - r.h, width: r.w, height: r.h });
     }
+    if (tilt) p.pushOperators(L.popGraphicsState());
   }
   p.pushOperators(L.popGraphicsState());
 }

@@ -66,7 +66,7 @@ const mediaRef = it => ({ f: it.f, ft: it.ft, fn: str(it.fn, 200), ...(Number.is
 function cleanItem(it, media) {
   if (!it || typeof it !== 'object') return null;
   const id = db.uid();
-  const g = typeof it.g === 'string' ? { g: it.g.slice(0, 40) } : {};
+  const g = { ...(typeof it.g === 'string' ? { g: it.g.slice(0, 40) } : {}), ...(it.t !== 's' && num(it.ro) && it.ro > 0 && it.ro < 360 ? { ro: it.ro } : {}) };
   if (it.t === 'i') {
     if (![it.x, it.y].every(num) || !pos(it.w) || !pos(it.h)) return null;
     if (typeof it.src !== 'string' || !/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(it.src)) return null;

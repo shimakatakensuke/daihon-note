@@ -6,6 +6,7 @@
 //  画像         : {t:'i', id, x, y, w, h, src}    写真・取り込んだ書き込み（PNG か JPEG）。ph: 写真や映像、u: リンク、lk: ロック中（ペンで選ばれない）
 //  f: 取り込んだ動画・音の番号（中身は db.js の media）、ft: 'v' 動画 / 'a' 音、fn: ファイル名、ta・tb: 動画・音の始まりと終わり（秒）
 //  囲み         : {t:'b', id, x, y, w, h, c}   文字を囲む四角。中は半透明の色
+//  ro: 線のほかのものの傾き（時計回りの度）。x,y,w,h は傾ける前のまま持ち、その真ん中を中心に回す。線は点そのものを回す
 //  番号に q があるものは Q（きっかけ）。番号は自動で振り直す。m: 読み取った言葉、ms: 読み取ったときの書き込みの目印（edit は手で直したもの）
 //  a があるものは自動の番号。上から 1, 2, 3 … と振り直す
 //  g があるものは、同じ g のもの同士をひとまとまりで選ぶ（記号パレットから置いたもの）
@@ -47,7 +48,14 @@ function textBox(it) {
   return { x: it.x, y: it.y, w: Math.max(w * s, s), h: lines.length * s * 1.3 };
 }
 
+// 傾きを入れた外枠
 export function bbox(it) {
+  const b = rawBox(it);
+  if (!it.ro || it.t === 's') return b;
+  const a = it.ro * Math.PI / 180, c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a)), w = b.w * c + b.h * s, h = b.w * s + b.h * c;
+  return { x: b.x + (b.w - w) / 2, y: b.y + (b.h - h) / 2, w, h };
+}
+export function rawBox(it) {
   if (it.t === 's') {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (let i = 0; i < it.p.length; i += 2) {
@@ -77,6 +85,22 @@ export function moveItem(it, dx, dy) {
   if (it.t === 's') {
     for (let i = 0; i < it.p.length; i += 2) { it.p[i] += dx; it.p[i + 1] += dy; }
   } else { it.x += dx; it.y += dy; }
+}
+
+const turn = (x, y, cx, cy, deg) => {
+  const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  return [cx + (x - cx) * c - (y - cy) * s, cy + (x - cx) * s + (y - cy) * c];
+};
+// (cx, cy) を中心に、時計回りに deg 度回す
+export function rotateItem(it, cx, cy, deg) {
+  if (it.t === 's') {
+    for (let i = 0; i < it.p.length; i += 2) { const [x, y] = turn(it.p[i], it.p[i + 1], cx, cy, deg); it.p[i] = +x.toFixed(2); it.p[i + 1] = +y.toFixed(2); }
+    return;
+  }
+  const b = rawBox(it), mx = b.x + b.w / 2, my = b.y + b.h / 2, [x, y] = turn(mx, my, cx, cy, deg);
+  it.x += x - mx; it.y += y - my;
+  const r = +((((it.ro || 0) + deg) % 360 + 360) % 360).toFixed(2);
+  if (r && r !== 360) it.ro = r; else delete it.ro;
 }
 
 // (ax, ay) を動かさずに f 倍する
@@ -158,7 +182,8 @@ export function hit(it, x, y, r) {
     }
     return false;
   }
-  const b = bbox(it);
+  const b = rawBox(it);
+  if (it.ro) [x, y] = turn(x, y, b.x + b.w / 2, b.y + b.h / 2, -it.ro); // 傾ける前の向きに戻して比べる
   if (it.t === 'b' && Math.min(x - b.x, b.x + b.w - x, y - b.y, b.y + b.h - y) > Math.max(r, 3)) return false; // 囲みは、枠の線の近くだけ（中の文字を書いたり消したりできるように）
   return x >= b.x - r && x <= b.x + b.w + r && y >= b.y - r && y <= b.y + b.h + r;
 }
@@ -177,6 +202,11 @@ export function el(tag, attrs) {
 }
 
 export function itemSvg(it) {
+  if (it.ro && it.t !== 's') {
+    const { ro, ...flat } = it, b = rawBox(it), e = itemSvg(flat);
+    e.setAttribute('transform', `rotate(${ro} ${b.x + b.w / 2} ${b.y + b.h / 2})`);
+    return e;
+  }
   if (it.t === 's') {
     const hl = it.k === 'hl';
     const e = el('path', {
@@ -269,6 +299,8 @@ export async function drawCanvas(ctx, items, scale) {
   ctx.save();
   ctx.scale(scale, scale);
   for (const it of items) {
+    ctx.save();
+    if (it.ro && it.t !== 's') { const b = rawBox(it), cx = b.x + b.w / 2, cy = b.y + b.h / 2; ctx.translate(cx, cy); ctx.rotate(it.ro * Math.PI / 180); ctx.translate(-cx, -cy); }
     if (it.t === 's') {
       const p = it.p;
       ctx.beginPath();
@@ -321,6 +353,7 @@ export async function drawCanvas(ctx, items, scale) {
     } else if (it.t === 'i') {
       try { ctx.drawImage(await loadImg(it.src), it.x, it.y, it.w, it.h); } catch (e) { /* 壊れた画像は飛ばす */ }
     }
+    ctx.restore();
   }
   ctx.restore();
 }

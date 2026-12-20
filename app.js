@@ -477,6 +477,7 @@ function layout() {
   });
   st.inner.style.width = `${Math.max(bw, $('pages').clientWidth - 32)}px`;
   st.pageEls.forEach((el, i) => { for (const n of el.querySelectorAll('.lock-btn')) n.setAttribute('transform', n.getAttribute('transform').replace(/scale\(.*\)/, `scale(${1 / pageScale(i)})`)); }); // 鍵は、拡大しても同じ大きさ
+  if (st.sel) drawPage(st.sel.page);
 }
 
 function releasePage(i) {
@@ -544,6 +545,17 @@ function toggleLock(n) {
   commit(i, before);
   toast(on ? 'ロックしました。鍵を押すと外れます' : 'ロックを外しました', 1600);
 }
+// 選んだ枠の上（入らなければ下）に出す、回すつまみ。番号と囲みだけのときは出さない
+const canTurn = list => list.some(it => it.t !== 'n' && it.t !== 'b');
+function turnAt(i, b) {
+  const s = st.sizes[i], k = pageScale(i) || 1, d = 4 + 30 / k, m = 14 / k, up = b.y - d;
+  return { x: Math.max(m, Math.min(s.w - m, b.x + b.w / 2)), y: up >= m ? up : Math.min(s.h - m, b.y + b.h + d), k };
+}
+function turnBtn(i, b) {
+  const { x, y, k } = turnAt(i, b), n = ink.el('g', { class: 'sel-turn', transform: `translate(${x} ${y}) scale(${1 / k})` });
+  n.append(ink.el('circle', { r: 13 }), ink.el('path', { d: 'M5.5 -3.5A6.5 6.5 0 1 0 6.5 1.5M6.2 -7.5V-3H1.7' }));
+  return n;
+}
 function drawPage(i) {
   const svg = st.pageEls[i]?.querySelector('svg.ink');
   if (!svg) return;
@@ -554,10 +566,11 @@ function drawPage(i) {
       const b = ink.unionBox(sel), k = pageScale(i);
       svg.appendChild(ink.el('rect', { class: 'sel-box', x: b.x - 4, y: b.y - 4, width: b.w + 8, height: b.h + 8 }));
       svg.appendChild(ink.el('circle', { class: 'sel-handle', cx: b.x + b.w + 4, cy: b.y + b.h + 4, r: 9 / k }));
+      if (canTurn(sel)) svg.appendChild(turnBtn(i, b));
       if (sel.every(it => it.t === 'i')) svg.appendChild(lockBtn(i, b, sel.map(it => it.id), false));
     }
   }
-  for (const it of items(i)) if (it.lk) svg.appendChild(lockBtn(i, it, [it.id], true));
+  for (const it of items(i)) if (it.lk) svg.appendChild(lockBtn(i, ink.bbox(it), [it.id], true));
   for (const l of [...(st.links?.[i] || []), ...typedLinks(i)]) svg.appendChild(linkBtn(i, l));
   st.hits?.forEach((h, k) => { if (h.i === i) for (const b of h.boxes) svg.appendChild(ink.el('rect', { class: 'find-box' + (k === st.hitAt ? ' on' : ''), x: b.x - 1, y: b.y - 1, width: b.w + 2, height: b.h + 2 })); });
   markPlaying(svg);
@@ -918,11 +931,12 @@ function canDraw(e) {
   return true;
 }
 
-// 選んだ枠の右下のつまみに触れたか
+// 選んだ枠のつまみに触れたか：右下は 'scale'、回すつまみは 'turn'
 function onHandle(e) {
   if (!st.sel) return false;
-  const [x, y, k] = toPage(e, st.sel.page), b = ink.unionBox(selItems());
-  return Math.hypot(x - b.x - b.w - 4, y - b.y - b.h - 4) * k < 22;
+  const [x, y, k] = toPage(e, st.sel.page), sel = selItems(), b = ink.unionBox(sel), t = turnAt(st.sel.page, b);
+  const a = Math.hypot(x - b.x - b.w - 4, y - b.y - b.h - 4) * k, c = canTurn(sel) ? Math.hypot(x - t.x, y - t.y) * k : Infinity;
+  return Math.min(a, c) < 22 && (c < a ? 'turn' : 'scale');
 }
 
 // 置いたもの（番号・文字・映像・音・登録した記号・取り込んだ小さなスタンプ）は、どの道具でもその上からペンで動かせる。
@@ -942,9 +956,11 @@ function placedAt(i, x, y, k) {
 // 動かす・拡大縮小の間は、選んだものの見た目だけを変形する
 function grab(mode) {
   const svg = st.pageEls[g.i].querySelector('svg.ink');
-  g.mode = mode; g.tool = null; g.box = ink.unionBox(selItems()); g.free = selItems().every(it => it.t === 'b'); // 囲みだけなら、縦と横を別々に変えられる
+  g.mode = mode; g.tool = null; g.box = ink.unionBox(selItems()); g.free = selItems().every(it => it.t === 'b' && !it.ro); // 囲みだけなら、縦と横を別々に変えられる
   g.els = [...svg.children].filter(n => st.sel.ids.has(n.dataset.id) || /^sel-/.test(n.getAttribute('class') || ''));
+  g.base = g.els.map(n => n.getAttribute('transform') || ''); // 傾きや、鍵の場所
 }
+const warp = t => g.els.forEach((n, k) => n.setAttribute('transform', `${t} ${g.base[k]}`));
 function grabItem(it) {
   if (!(st.sel?.page === g.i && st.sel.ids.has(it.id))) setSel(g.i, withGroups(g.i, [it]));
   g.hold = it;
@@ -991,7 +1007,7 @@ wrapEl.addEventListener('pointerdown', e => {
   g = { i, id: e.pointerId, pen: e.pointerType !== 'touch', tool: st.tool, from: st.tool, x0: x, y0: y, scale, before: ink.clone(items(i)), moved: false, off };
   try { wrapEl.setPointerCapture(e.pointerId); } catch (_) { /* 無視 */ }
 
-  if (scaling) grab('scale');
+  if (scaling) grab(scaling);
   else if (held) grabItem(held);
   else if (st.tool === 'pen' || st.tool === 'hl') {
     const hl = st.tool === 'hl';
@@ -1065,7 +1081,7 @@ wrapEl.addEventListener('pointermove', e => {
     g.el.setAttribute('d', d + 'Z');
   } else if (g.mode === 'move') {
     g.d = keepIn(g.i, g.box, g.x - g.x0, g.y - g.y0);
-    if (g.moved) for (const n of g.els) n.setAttribute('transform', `translate(${g.d[0]} ${g.d[1]})`);
+    if (g.moved) warp(`translate(${g.d[0]} ${g.d[1]})`);
   } else if (g.mode === 'scale') {
     const { x: ax, y: ay } = g.box, vx = g.x0 - ax, vy = g.y0 - ay;
     const f = ((g.x - ax) * vx + (g.y - ay) * vy) / (vx * vx + vy * vy);
@@ -1073,7 +1089,14 @@ wrapEl.addEventListener('pointermove', e => {
     g.f = Math.max(6 / most, Math.min(3000 / most, f)); // 小さすぎ・大きすぎを防ぐ
     const side = (d, w) => Math.max(6, Math.min(3000, w + d)) / w;
     g.fx = g.free ? side(g.x - g.x0, g.box.w) : g.f; g.fy = g.free ? side(g.y - g.y0, g.box.h) : g.f;
-    for (const n of g.els) n.setAttribute('transform', `translate(${ax} ${ay}) scale(${g.fx} ${g.fy}) translate(${-ax} ${-ay})`);
+    warp(`translate(${ax} ${ay}) scale(${g.fx} ${g.fy}) translate(${-ax} ${-ay})`);
+  } else if (g.mode === 'turn' && g.moved) {
+    const cx = g.box.x + g.box.w / 2, cy = g.box.y + g.box.h / 2, one = selItems(), from = one.length === 1 && one[0].ro || 0;
+    const now = from + (Math.atan2(g.y - cy, g.x - cx) - Math.atan2(g.y0 - cy, g.x0 - cx)) * 180 / Math.PI, near = Math.round(now / 45) * 45;
+    const to = Math.abs(now - near) < 4 ? near : Math.round(now); // まっすぐ・45度・90度には、近づくとぴったり合う
+    g.deg = to - from;
+    warp(`rotate(${g.deg} ${cx} ${cy})`);
+    toast(`${((to + 180) % 360 + 360) % 360 - 180}°`);
   }
 }, { passive: false });
 
@@ -1088,6 +1111,13 @@ function endGesture(e, cancel) {
   } else if (g.tool === 'eraser') {
     g.ring?.remove();
     if (g.erased) commit(i, g.before);
+  } else if (g.mode === 'turn') { // つまみを軽くたたくと、90度ずつ回る
+    const deg = g.moved ? g.deg : 90;
+    if (deg && !cancel) {
+      for (const it of selItems()) ink.rotateItem(it, g.box.x + g.box.w / 2, g.box.y + g.box.h / 2, deg);
+      commit(i, g.before);
+    }
+    drawPage(i);
   } else if (g.mode === 'move' || g.mode === 'scale') {
     if (g.moved && !cancel) {
       for (const it of selItems()) {
@@ -2639,7 +2669,7 @@ function closeInline() {
 function placeInline() {
   const it = items(inline.i).find(v => v.id === inline.id), s = st.sizes[inline.i], b = inline.box;
   if (!it?.f) { closeInline(); return; }
-  Object.assign(b.style, { left: `${it.x / s.w * 100}%`, top: `${it.y / s.h * 100}%`, width: `${it.w / s.w * 100}%`, height: `${it.h / s.h * 100}%` });
+  Object.assign(b.style, { left: `${it.x / s.w * 100}%`, top: `${it.y / s.h * 100}%`, width: `${it.w / s.w * 100}%`, height: `${it.h / s.h * 100}%`, transform: it.ro ? `rotate(${it.ro}deg)` : '' });
 }
 function playInline(it) {
   const url = mediaUrls.get(it.f), page = findItem(it.id);
