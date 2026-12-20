@@ -2975,14 +2975,12 @@ $('findNext').onclick = () => stepHit(1);
 
 // ---------------- 電卓 ----------------
 const underBar = () => (document.querySelector('.screen:not([hidden]) .bar')?.getBoundingClientRect().bottom || 0) + 4;
-const calc = initCalc(underBar);
-
-// ---------------- カレンダー ----------------
-const cal = initCalendar({
+// 電卓の答えと、カレンダーの日付を、台本へドラッグして文字で置く
+const wordDrop = {
   top: underBar,
   size: () => width('text') * pageScale(currentPage()),
   color: () => st.hues.pen,
-  hint: () => toast('日付を台本までドラッグしてください', 1800),
+  hint: text => toast(text, 1800),
   drop(text, cx, cy) {
     const at = dropAt(cx, cy);
     if (!at) return;
@@ -2991,7 +2989,11 @@ const cal = initCalendar({
     it.y = +Math.max(0, Math.min(s.h - b.h, at.y - b.h / 2)).toFixed(2);
     addItems(at.i, [it]);
   },
-});
+};
+const calc = initCalc(wordDrop);
+
+// ---------------- カレンダー ----------------
+const cal = initCalendar(wordDrop);
 
 // ---------------- 起動 ----------------
 loadPrefs();

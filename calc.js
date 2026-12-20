@@ -1,5 +1,7 @@
 // 電卓。開いたまま台本に書き込める小さな窓（窓を開く・動かす部分は、カレンダーと共通）
 // 状態: { t: ['12', '+', '3%'], done: 「=」を押したあとか }
+import { startDrag } from './palette.js';
+
 const OPS = ['+', '−', '×', '÷'];
 const isOp = t => OPS.includes(t);
 const tidy = n => Number(n.toPrecision(12)); // 0.1+0.2 のような小さなずれを消す
@@ -104,7 +106,8 @@ export function floatWin({ box, head, btn, close, top, left, onOpen }) {
   return { close: () => on(false) };
 }
 
-export function initCalc(top) {
+// hooks: top() 窓を置ける上の端、size() 文字の大きさ（画面のpx）、color()、drop(文字, x, y)、hint(文) 置けないとき
+export function initCalc(hooks) {
   for (const k of KEYS) {
     const b = document.createElement('button');
     b.className = 'calc-key' + (k === '=' ? ' eq' : isOp(k) ? ' op' : /[\d.]/.test(k) ? '' : ' fn');
@@ -114,6 +117,16 @@ export function initCalc(top) {
     $('calcKeys').appendChild(b);
   }
   $('calcBack').onclick = () => { state = press(state, '⌫'); draw(); };
+  // 数字の部分を台本へドラッグすると、答えが文字で入る。「=」を押す前でも、そこまでの答えになる
+  const view = $('calcView');
+  view.addEventListener('pointerdown', e => {
+    if (e.target.closest('button')) return;
+    const r = state.t.length ? evaluate(state.t) : NaN, text = show(r);
+    if (Number.isNaN(r)) { hooks.hint(state.t.length ? '計算できないので置けません' : '計算してから、答えを台本までドラッグしてください'); return; }
+    const ghost = document.createElement('div');
+    ghost.className = 'cal-ghost'; ghost.textContent = text; ghost.style.fontSize = `${hooks.size()}px`;
+    startDrag(e, view, ghost, (x, y) => { if ($('calc').contains(document.elementFromPoint(x, y))) hooks.hint('答えを台本までドラッグしてください'); else hooks.drop(text, x, y); }, hooks.color());
+  });
   const box = $('calc');
-  return floatWin({ box, head: $('calcHead'), btn: $('calcBtn'), close: $('calcClose'), top, left: () => innerWidth - box.offsetWidth - 150, onOpen: draw }); // はじめは右上（記号の列の左）
+  return floatWin({ box, head: $('calcHead'), btn: $('calcBtn'), close: $('calcClose'), top: hooks.top, left: () => innerWidth - box.offsetWidth - 150, onOpen: draw }); // はじめは右上（記号の列の左）
 }

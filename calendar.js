@@ -17,7 +17,7 @@ export function monthDays(y, m) {
   return Array.from({ length: Math.ceil((first + last) / 7) * 7 }, (_, i) => new Date(y, m, i - first + 1));
 }
 
-// hooks: top() 窓を置ける上の端、size() 文字の大きさ（画面のpx）、color()、drop(文字, x, y)、hint() 押しただけのとき
+// hooks: top() 窓を置ける上の端、size() 文字の大きさ（画面のpx）、color()、drop(文字, x, y)、hint(文) 押しただけのとき
 export function initCalendar(hooks) {
   let y, m, form = 0;
   try { form = +localStorage.getItem('daihon-cal') || 0; } catch (_) { /* 使えない環境 */ }
@@ -44,7 +44,7 @@ export function initCalendar(hooks) {
       b.addEventListener('pointerdown', e => {
         const ghost = document.createElement('div'), text = FORMS[form](d);
         ghost.className = 'cal-ghost'; ghost.textContent = text; ghost.style.fontSize = `${hooks.size()}px`;
-        startDrag(e, b, ghost, (cx, cy) => { if (b.contains(document.elementFromPoint(cx, cy))) hooks.hint(); else hooks.drop(text, cx, cy); }, hooks.color());
+        startDrag(e, b, ghost, (cx, cy) => { if (b.contains(document.elementFromPoint(cx, cy))) hooks.hint('日付を台本までドラッグしてください'); else hooks.drop(text, cx, cy); }, hooks.color());
       });
       return b;
     }));

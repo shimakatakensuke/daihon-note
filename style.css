@@ -323,10 +323,11 @@ iframe.clip { aspect-ratio: 16 / 9; border: 0; }
 /* 電卓 */
 .calc { position: fixed; z-index: 31; width: 272px; padding: 4px 10px 10px; background: var(--bar); border-radius: 14px; box-shadow: 0 10px 34px rgba(0,0,0,.5); }
 .calc-head { display: flex; align-items: center; justify-content: space-between; cursor: grab; touch-action: none; font-size: 14px; }
-.calc-view { background: #11151b; border-radius: 10px; padding: 8px 12px; margin-bottom: 8px; text-align: right; font-variant-numeric: tabular-nums; }
+.calc-view { background: #11151b; border-radius: 10px; padding: 8px 12px; margin-bottom: 8px; text-align: right; font-variant-numeric: tabular-nums; cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
+.calc-head small { margin-left: 10px; font-size: 12px; color: var(--muted); }
 #calcExpr { min-height: 20px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .calc-line { display: flex; align-items: center; gap: 6px; min-height: 48px; }
-.calc-line output { flex: 1; line-height: 1.2; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+.calc-line output { flex: 1; line-height: 1.2; overflow-wrap: anywhere; }
 #calcBack { flex: none; width: 40px; height: 44px; border: 0; background: none; color: var(--muted); font-size: 20px; cursor: pointer; }
 .calc-keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .calc-key { height: 52px; border: 0; border-radius: 10px; background: #323a48; color: var(--ink); font-size: 22px; cursor: pointer; touch-action: manipulation; }
