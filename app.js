@@ -1077,6 +1077,8 @@ wrapEl.addEventListener('pointerdown', e => {
   g = { i, id: e.pointerId, pen: e.pointerType !== 'touch', tool: st.tool, from: st.tool, x0: x, y0: y, scale, before: ink.clone(items(i)), moved: false, off };
   try { wrapEl.setPointerCapture(e.pointerId); } catch (_) { /* 無視 */ }
 
+  const sole = selItems(); // 小数点の Q が1つだけ選んであり、そこに触れたか（小さいので、右下の丸の上も含める）
+  if (sole.length === 1 && cue.isDec(sole[0]) && (scaling || held === sole[0])) g.again = sole[0];
   if (scaling) grab(scaling);
   else if (held) grabItem(held);
   else if (st.tool === 'pen' || st.tool === 'hl') {
@@ -1223,6 +1225,7 @@ function endGesture(e, cancel) {
       clearSel(); openTextEdit(i, it, true);
       return;
     }
+    if (!g.moved && !cancel && g.again) changeDec(i, g.again); // 選んである小数点の Q を軽く触れたら、番号を選び直す
   } else if (g.mode === 'lasso') {
     g.el.remove();
     const hits = cancel ? [] : g.moved ? items(i).filter(it => !it.lk && ink.inLasso(it, g.poly))
@@ -2108,6 +2111,39 @@ function dropNum(cx, cy, size) {
 function dropQ(cx, cy, size) {
   const at = dropAt(cx, cy);
   if (at) addItems(at.i, [{ t: 'n', q: 1, id: db.uid(), x: +at.x.toFixed(2), y: +at.y.toFixed(2), n: 'Q', c: st.hues.pen, s: NUM_BASE * size, m: '', ms: '' }]);
+}
+// 小数点の Q：すぐ前の Q に合わせて .1〜.9 を出し、選んだ番号を置く。あとから Q が増えても番号は変えない
+function dropDec(cx, cy, size) {
+  const at = dropAt(cx, cy);
+  if (!at) return;
+  const it = { t: 'n', id: db.uid(), x: +at.x.toFixed(2), y: +at.y.toFixed(2), n: 'Q0.1', c: st.hues.pen, s: NUM_BASE * size, m: '', ms: '' };
+  openDec(at.i, it, n => addItems(at.i, [{ ...it, n }]));
+}
+function openDec(i, it, put) {
+  const base = cue.baseAt(st.notes.pages, st.notes.order, i, it), grid = document.createElement('div');
+  const used = new Set(Object.values(st.notes.pages).flat().filter(v => v.id !== it.id && cue.isDec(v)).map(v => v.n));
+  grid.className = 'pop-dec';
+  for (let k = 1; k <= 9; k++) {
+    const b = document.createElement('button'), n = `Q${base}.${k}`;
+    b.className = 'btn'; b.textContent = n;
+    if (used.has(n)) { b.classList.add('used'); b.append(Object.assign(document.createElement('small'), { textContent: '使用中' })); }
+    b.onclick = () => { closePop(); put(n); };
+    grid.append(b);
+  }
+  const p = st.pageEls[i].getBoundingClientRect(), k = pageScale(i), b = ink.bbox(it);
+  const r = new DOMRect(p.left + b.x * k, p.top + b.y * k, b.w * k, b.h * k), pop = $('pop');
+  openPop({ getBoundingClientRect: () => r }, '入れる番号を選ぶ', grid);
+  if (r.bottom + 10 + pop.offsetHeight > innerHeight - 10) pop.style.top = `${Math.max(10, r.top - 10 - pop.offsetHeight)}px`; // 下に入らなければ上に出す
+}
+// 置いた小数点の Q の番号を選び直す
+function changeDec(i, it) {
+  openDec(i, it, n => {
+    const before = ink.clone(items(i)), now = items(i).find(v => v.id === it.id);
+    if (!now || now.n === n) return;
+    now.n = n;
+    commit(i, before);
+    drawPage(i);
+  });
 }
 
 // 囲み：落とした所の数字や言葉を見つけて、今選んでいる色で囲む
@@ -3020,7 +3056,7 @@ async function search() {
   for (const i of st.notes.order) {
     const own = [];
     for (const it of items(i)) {
-      const s = it.t === 'x' ? it.v : it.t === 'n' && it.q ? `${it.n} ${it.m || ''}`.trim() : it.t === 'i' ? it.fn || it.ln || '' : '';
+      const s = it.t === 'x' ? it.v : cue.isQ(it) ? `${it.n} ${it.m || ''}`.trim() : it.t === 'i' ? it.fn || it.ln || '' : '';
       if (s && plain(s).includes(q)) own.push({ i, boxes: [ink.bbox(it)], before: '', hit: s.replace(/\s+/g, ' ').slice(0, 60), after: '', mine: true });
     }
     hits.push(...[...findIn(data.index[i], data.index[i].read ? loose(q) : q).map(h => ({ ...h, i })), ...own].sort((a, b) => a.boxes[0].y - b.boxes[0].y || a.boxes[0].x - b.boxes[0].x));
@@ -3133,6 +3169,7 @@ initPalette({
   ask,
   fixed: [
     { label: 'Q', title: 'Q（上から順に番号が付く）', w: s => 20 * s, h: s => NUM_BASE * s, drop: dropQ },
+    { label: 'Q1.5', title: '小数点のQ（前のQに合わせて .1〜.9 を選ぶ。番号は自動で変わらない）', w: s => 32 * s, h: s => NUM_BASE * s, drop: dropDec },
     { label: '1', boxed: true, title: '番号（上から順に 1, 2, 3 と付く）', w: s => 13 * s, h: s => NUM_BASE * s, drop: dropNum },
     { icon: icon('<rect x="2.5" y="6" width="19" height="12" fill="currentColor" fill-opacity=".5" stroke-width="2.4"/><path stroke="#1b1b1b" d="M8 9.5h5M10.5 9.5v5.5M14.5 11.5h3M16 11.5V15"/>'), title: '囲み（数字や言葉に落とすと、四角で囲んで塗る）', w: () => 40, h: () => 20, drop: dropMark, color: markCol },
     { icon: icon('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9l5 3-5 3z" fill="currentColor"/>'), title: '動画（ファイルやリンク）', w: () => 64, h: () => 36, drop: (x, y) => dropMedia(x, y, true), color: '#1b1b1b' },

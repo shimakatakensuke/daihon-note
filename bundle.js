@@ -4,6 +4,7 @@
 // 見出し: { name, id:同じ台本か見分ける番号, updated:最後に書いた時刻, current:版の番号, versions:[{label,date,hide,from:版の番号|null,notes,pdfLen}], media:[{id,type,name,len}] }
 import * as db from './db.js';
 import { toUrl } from './media.js';
+import { isQ } from './q.js';
 
 const MAGIC = 'DAIHON1\n';
 
@@ -81,7 +82,7 @@ function cleanItem(it, media) {
   }
   if (it.t === 'b') return [it.x, it.y].every(num) && pos(it.w) && pos(it.h) ? { t: 'b', id, x: it.x, y: it.y, w: it.w, h: it.h, c, ...g } : null;
   if (![it.x, it.y].every(num) || !pos(it.s)) return null;
-  if (it.t === 'n') return { t: 'n', id, x: it.x, y: it.y, n: str(it.n, 100), c, s: it.s, ...(it.q ? { q: 1, m: str(it.m, 1000), ms: str(it.ms, 60) } : it.a ? { a: 1 } : {}), ...g };
+  if (it.t === 'n') return { t: 'n', id, x: it.x, y: it.y, n: str(it.n, 100), c, s: it.s, ...(it.q ? { q: 1 } : it.a ? { a: 1 } : {}), ...(isQ(it) ? { m: str(it.m, 1000), ms: str(it.ms, 60) } : {}), ...g };
   if (it.t === 'x') return { t: 'x', id, x: it.x, y: it.y, v: str(it.v, 20000), c, s: it.s, ...g };
   return null;
 }

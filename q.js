@@ -1,7 +1,10 @@
 // Q（きっかけ）の番号と、その近くの書き込み
 import { bbox } from './ink.js';
 
-export const isQ = it => it.t === 'n' && !!it.q;
+const isWhole = it => it.t === 'n' && !!it.q; // 自動で Q1, Q2, … と振る Q
+// 小数点の Q（Q1.5 など）。番号は選んだまま変えない。印は番号の形だけなので、前の版で開いても同じ番号で出る
+export const isDec = it => it.t === 'n' && !it.q && !it.a && /^Q\d+\.\d$/.test(it.n);
+export const isQ = it => isWhole(it) || isDec(it);
 export const isAuto = it => it.t === 'n' && !!it.a; // 自動で 1, 2, 3 … と振る番号（Q とは別に数える）
 
 // ページの中の Q（か番号）を、上から順（同じ高さなら左から）に並べる
@@ -20,7 +23,7 @@ export function renumber(pages, order) {
   let n = 0, m = 0;
   for (const i of order) {
     let c = false;
-    for (const q of sortQ(pages[i] || [])) {
+    for (const q of sortQ(pages[i] || [], isWhole)) {
       const v = `Q${++n}`;
       if (q.n !== v) { q.n = v; c = true; }
     }
@@ -31,6 +34,17 @@ export function renumber(pages, order) {
     if (c) changed.push(i);
   }
   return changed;
+}
+
+// 小数点の Q を置く所の、すぐ前にある Q の番号（前になければ 0）
+export function baseAt(pages, order, i, it) {
+  let n = 0;
+  for (const k of order) {
+    const qs = sortQ(k === i ? [...(pages[k] || []).filter(v => v.id !== it.id), it] : pages[k] || [], v => v === it || isWhole(v));
+    if (k === i) return n + qs.indexOf(it);
+    n += qs.length;
+  }
+  return n;
 }
 
 // 2つの四角のすき間（上下は、行が違うと離れて見えるように重くする）

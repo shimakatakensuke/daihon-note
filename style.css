@@ -284,6 +284,10 @@ iframe.clip { aspect-ratio: 16 / 9; border: 0; }
 .pop-pts { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
 .pop-pts .btn { padding: 0; gap: 2px; font-size: 18px; font-variant-numeric: tabular-nums; background: #323a48; }
 .pop-pts .btn.on { background: var(--accent); color: #fff; }
+.pop-dec { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pop-dec .btn { min-height: 52px; padding: 0; flex-direction: column; gap: 0; font-size: 19px; font-variant-numeric: tabular-nums; background: #323a48; }
+.pop-dec .used { opacity: .5; }
+.pop-dec small { font-size: 10px; line-height: 1.1; }
 .pop-pts small { font-size: 11px; opacity: .75; }
 .pop label { justify-content: space-between; }
 .pop label input { width: 52px; height: 34px; padding: 0; border: 0; background: none; }
