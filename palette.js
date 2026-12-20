@@ -3,6 +3,7 @@
 import * as db from './db.js';
 import { el, pathD } from './ink.js';
 import { cleanShape } from './shapes.js';
+import { Trail } from './stroke.js';
 
 const $ = id => document.getElementById(id);
 const BASE = 26; // 置いたときの長い辺（pt）
@@ -134,16 +135,21 @@ async function openPad() {
     const r = cleanShape(cur.p);
     if (r && !(r.kind === 'line' && wait < 550)) { cur.p = r.p; cur.done = true; draw(); } else if (wait >= 550) cur.still = Infinity;
   };
-  pad.addEventListener('pointerdown', e => { if (cur) return; e.preventDefault(); cur = { id: e.pointerId, p: pos(e), x: e.clientX, y: e.clientY, still: performance.now(), press: e.pressure, timer: setInterval(tidy, 50) }; try { pad.setPointerCapture(e.pointerId); } catch (_) { /* 無視 */ } draw(); });
+  pad.addEventListener('pointerdown', e => { if (cur) return; e.preventDefault(); cur = { id: e.pointerId, p: pos(e), trail: new Trail(...pos(e)), k: 300 / pad.getBoundingClientRect().width, x: e.clientX, y: e.clientY, still: performance.now(), press: e.pressure, timer: setInterval(tidy, 50) }; try { pad.setPointerCapture(e.pointerId); } catch (_) { /* 無視 */ } draw(); });
   pad.addEventListener('pointermove', e => {
     if (cur?.id !== e.pointerId || cur.done) return;
     cur.press = e.pressure;
     if (Math.hypot(e.clientX - cur.x, e.clientY - cur.y) > 5) { cur.x = e.clientX; cur.y = e.clientY; cur.still = performance.now(); cur.moved = true; }
     const evs = e.getCoalescedEvents?.() || [];
-    for (const v of evs.length ? evs : [e]) cur.p.push(...pos(v));
+    for (const v of evs.length ? evs : [e]) {
+      const [x, y] = pos(v), [lx, ly] = cur.trail.last;
+      if (!Number.isInteger(v.clientX) || !Number.isInteger(v.clientY)) cur.trail.whole = false;
+      if (Math.hypot(x - lx, y - ly) >= 0.5 * cur.k) cur.trail.add(x, y);
+    }
+    cur.p = cur.trail.live(cur.k);
     draw();
   });
-  const up = e => { if (cur?.id !== e.pointerId) return; clearInterval(cur.timer); lines.push(cur.p); ws.push(w); cur = null; draw(); };
+  const up = e => { if (cur?.id !== e.pointerId) return; clearInterval(cur.timer); lines.push(cur.done ? cur.p : cur.trail.done(cur.k)); ws.push(w); cur = null; draw(); };
   pad.addEventListener('pointerup', up);
   pad.addEventListener('pointercancel', up);
   pad.addEventListener('touchstart', e => e.preventDefault(), { passive: false });

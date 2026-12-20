@@ -80,6 +80,7 @@ http://localhost:8777 を開く。iPad で使うには HTTPS で配信する（G
 | palette.js | いつも使う記号の登録とドラッグ |
 | overview.js | ページ一覧と並べ替え |
 | toc.js | 目次 |
+| stroke.js | ペンの点の並びを、なめらかな線にする |
 | paper.js | 紙の色（白・生成り・黒）の見せ方 |
 | calc.js | 電卓と、動かせる小さな窓 |
 | calendar.js | カレンダー |

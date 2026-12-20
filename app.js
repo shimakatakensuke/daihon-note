@@ -11,6 +11,7 @@ import * as cue from './q.js';
 import { initCalc, floatWin, quick } from './calc.js';
 import { initToc, moveToc } from './toc.js';
 import { LOOKS, paint } from './paper.js';
+import { Trail } from './stroke.js';
 import { printedPages, pageNames, plain, indexPage, findIn, urlsIn, looksUrl } from './find.js';
 import { readPage, loose } from './pageread.js';
 import { initCalendar } from './calendar.js';
@@ -1064,6 +1065,8 @@ wrapEl.addEventListener('pointerdown', e => {
   else if (st.tool === 'pen' || st.tool === 'hl') {
     const hl = st.tool === 'hl';
     g.item = { t: 's', id: db.uid(), k: hl ? 'hl' : 'pen', c: st.color, w: width(st.tool), p: [+x.toFixed(2), +y.toFixed(2)] };
+    g.trail = new Trail(x, y);
+    g.trail.whole = Number.isInteger(e.clientX) && Number.isInteger(e.clientY);
     g.el = ink.itemSvg(g.item);
     if (off) g.el.setAttribute('visibility', 'hidden');
     svg.appendChild(g.el);
@@ -1116,8 +1119,9 @@ wrapEl.addEventListener('pointermove', e => {
     if (Math.hypot(x - g.x0, y - g.y0) * scale > 4) g.moved = true;
     if (g.off && g.tool !== 'eraser' && Math.hypot(x - g.x0, y - g.y0) * scale > TAP) { g.off = false; g.el?.removeAttribute('visibility'); } // 大きく動いたら、ふつうに書き始めたとみなす。消しゴムは、うっかり消さないよう、選択を外すだけにする
     if (g.item) {
-      const p = g.item.p, lx = p[p.length - 2], ly = p[p.length - 1];
-      if (Math.hypot(x - lx, y - ly) * scale >= 1) p.push(+x.toFixed(2), +y.toFixed(2));
+      const [lx, ly] = g.trail.last;
+      if (!Number.isInteger(ev.clientX) || !Number.isInteger(ev.clientY)) g.trail.whole = false;
+      if (Math.hypot(x - lx, y - ly) * scale >= 0.5) g.trail.add(x, y);
     } else if (g.tool === 'eraser') {
       if (g.off) continue;
       eraseAt(g.i, x, y, scale);
@@ -1126,7 +1130,7 @@ wrapEl.addEventListener('pointermove', e => {
     }
     g.x = x; g.y = y;
   }
-  if (g.item) g.el.setAttribute('d', ink.pathD(g.item.p));
+  if (g.item) { g.item.p = g.trail.live(1 / g.scale); g.el.setAttribute('d', ink.pathD(g.item.p)); }
   else if (g.mode === 'lasso') {
     let d = '';
     for (let k = 0; k < g.poly.length; k += 2) d += `${k ? 'L' : 'M'}${g.poly[k].toFixed(1)} ${g.poly[k + 1].toFixed(1)}`;
@@ -1158,7 +1162,7 @@ function endGesture(e, cancel) {
   const [x, y] = toPage(e, i);
   clearInterval(g.timer);
   if (g.item) {
-    if (!cancel && !g.off) { items(i).push(g.item); commit(i, g.before); }
+    if (!cancel && !g.off) { if (!g.snapped) g.item.p = g.trail.done(1 / g.scale); items(i).push(g.item); commit(i, g.before); }
     drawPage(i);
   } else if (g.tool === 'eraser') {
     g.ring?.remove();
