@@ -225,6 +225,10 @@ for (const id of ['openPdf', 'mOpen']) $(id).onchange = async e => {
     }
     if (here) { closeTextEdit(); await saveNow(); }
     if (!f) {
+      const found = await bundlesIn(media);
+      if (found.length) { f = await pickBundle(found); if (!f) return; }
+    }
+    if (!f) {
       if (here) await mediaDialog('', media);
       else say('動画・音や zip だけでは、どの台本のものか分かりません。\n保存した台本（.ks）も一緒に選ぶか、先に台本を開いてから、メニューの「ファイルから読み込む」で選んでください。');
       return;
@@ -316,8 +320,32 @@ async function openListed(id) {
   await openDoc(id);
   if (st.doc?.id === id && !$('viewer').hidden && (await usedMedia(st.doc.versions.map(v => v.vid))).some(m => !m.have)) mediaDialog(ASK_MEDIA);
 }
-const ASK_MEDIA = 'この台本の動画・音が入っているフォルダを選んでください。\n「あとで」を押しても、書き込みはできます。';
+const ASK_MEDIA = 'この台本の動画・音が入っているフォルダか、まとめた zip を選んでください。\n「あとで」を押しても、書き込みはできます。';
 // フォルダから開く：中の台本を開き、同じフォルダの動画・音をつなぐ
+// 開く台本を選ぶ。1つだけなら聞かない。やめたら null
+async function pickBundle(found) {
+  if (found.length < 2) return found[0] || null;
+  found.sort((a, b) => b.lastModified - a.lastModified);
+  const rows = document.createElement('div');
+  rows.className = 'media-list';
+  for (const v of found) {
+    const row = document.createElement('div'), name = document.createElement('span'), at = document.createElement('small'), b = document.createElement('button');
+    name.textContent = v.name.replace(/\.\w+$/, ''); at.textContent = fmtDate(v.lastModified);
+    b.className = 'btn'; b.textContent = '開く'; b.onclick = () => st.closeDlg(v);
+    row.append(name, at, b); rows.append(row);
+  }
+  return ask('どの台本を開きますか？（新しい順）', [{ label: 'やめる', value: null }], { body: rows });
+}
+const isKs = name => /\.(ks|daihon)$/i.test(name);
+// まとめた zip の中の台本
+async function bundlesIn(zips) {
+  const out = [];
+  for (const z of zips) {
+    if (!await isZip(z)) continue;
+    for (const v of await readZip(z)) if (isKs(v.name)) { const f = new File([await v.read()], base(v.name), { lastModified: z.lastModified }); if (await isBundle(f)) out.push(f); }
+  }
+  return out;
+}
 const visible = list => [...list].filter(f => !f.name.startsWith('.')); // Mac が作る ._ のファイルなどは除く
 $('openDir').onchange = async e => {
   const files = visible(e.target.files);
@@ -325,24 +353,13 @@ $('openDir').onchange = async e => {
   if (!files.length) return;
   try {
     const found = [];
-    for (const f of files) if (!mediaType(f) && (/\.(ks|daihon)$/i.test(f.name) && await isBundle(f))) found.push(f);
-    if (!found.length) { say('このフォルダには、保存した台本（.ks）がありません。\n台本のPDFは「ファイルから読み込む」で開いてください。'); return; }
-    found.sort((a, b) => b.lastModified - a.lastModified);
-    let f = found[0];
-    if (found.length > 1) {
-      const rows = document.createElement('div');
-      rows.className = 'media-list';
-      for (const v of found) {
-        const row = document.createElement('div'), name = document.createElement('span'), at = document.createElement('small'), b = document.createElement('button');
-        name.textContent = v.name.replace(/\.\w+$/, ''); at.textContent = fmtDate(v.lastModified);
-        b.className = 'btn'; b.textContent = '開く'; b.onclick = () => st.closeDlg(v);
-        row.append(name, at, b); rows.append(row);
-      }
-      f = await ask('どの台本を開きますか？（新しい順）', [{ label: 'やめる', value: null }], { body: rows });
-      if (!f) return;
-    }
+    for (const f of files) if (!mediaType(f) && isKs(f.name) && await isBundle(f)) found.push(f);
     const media = [];
     for (const v of files) if (mediaType(v) || await isZip(v)) media.push(v);
+    if (!found.length) found.push(...await bundlesIn(media));
+    if (!found.length) { say('このフォルダには、保存した台本（.ks）がありません。\n台本のPDFは「ファイルから読み込む」で開いてください。'); return; }
+    const f = await pickBundle(found);
+    if (!f) return;
     await openBundle(f, media, true);
   } catch (err) { busy(false); console.error(err); say('開けませんでした。\n' + (err?.message || err)); }
 };
@@ -2521,15 +2538,25 @@ async function linkMedia(lack, files, only) {
   }
   return { got: true, n, rest };
 }
-// メディアを zip で保存：動画・音（全部の版）と、今の版の静止画
+// まとめて zip で書き出す：台本（.ks）、動画・音（全部の版）、今の版の静止画
 $('mZip').onclick = async () => {
   $('menu').hidden = true;
   closeTextEdit();
   try {
     await saveNow();
-    const files = [], ids = {}, used = new Set([ZIP_LIST]), seen = new Map();
+    const vids = st.doc.versions.map(v => v.vid), media = await usedMedia(vids), lack = media.filter(m => !m.have);
+    if (lack.length) {
+      const names = [...new Set(lack.map(m => m.fn || '（名前なし）'))];
+      const v = await ask(`次の動画・音は、まだ選ばれていないので zip に入りません。\n${names.slice(0, 8).join('、')}${names.length > 8 ? ' ほか' : ''}`, [
+        { label: 'やめる', value: null }, { label: 'ないまま書き出す', value: 'go' }, { label: '動画・音を選ぶ', value: 'pick', primary: true }]);
+      if (v === 'pick') { await mediaDialog('zip に入れる動画・音を選んでください。そろったら、もう一度「まとめて zip で書き出す」を押してください。'); return; }
+      if (!v) return;
+    }
+    busy('zip を作っています…', 0);
+    const doc = st.doc, stamp = doc.updated, ks = safeName(`${doc.name}.ks`);
+    const files = [{ name: ks, blob: await packDoc(doc, vids) }], ids = {}, used = new Set([ZIP_LIST, ks]), seen = new Map();
     const free = name => { let k = 1, v = name; const [, a, b] = /^(.*?)(\.\w+)?$/s.exec(name); while (used.has(v)) v = `${a} (${++k})${b || ''}`; used.add(v); return v; };
-    for (const m of await usedMedia(st.doc.versions.map(v => v.vid))) {
+    for (const m of media) {
       if (!m.have) continue;
       const { blob } = await db.getMedia(m.f), key = `${m.fn}\n${blob.size}`;
       let name = seen.get(key); // 同じものを2か所で使っていても1つだけ
@@ -2542,11 +2569,9 @@ $('mZip').onclick = async () => {
       pics.add(it.src);
       files.push({ name: free(`静止画/${pLabel(i)}.${it.src.startsWith('data:image/png') ? 'png' : 'jpg'}`), blob: await (await fetch(it.src)).blob() });
     }
-    if (!files.length) { say('この台本には、動画・静止画・音がまだありません。'); return; }
-    busy('zip を作っています…', 0);
     const zip = await makeZip([...files, { name: ZIP_LIST, blob: new Blob([JSON.stringify(ids)]) }], p => busy(null, p));
     busy(false);
-    await offerFile(new File([zip], safeName(`${st.doc.name}_メディア.zip`), { type: 'application/zip' }));
+    if (await offerFile(new File([zip], safeName(`${doc.name}.zip`), { type: 'application/zip' }))) await markFiled(doc, stamp);
   } catch (err) { busy(false); console.error(err); say('zip を作れませんでした。\n' + (err?.message || err)); }
 };
 const sound = new Audio();
