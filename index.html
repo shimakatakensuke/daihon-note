@@ -218,6 +218,37 @@
   <div class="busy-box"><p id="busyMsg">処理中…</p><div class="prog"><i id="busyBar"></i></div></div>
 </div>
 
+<!-- 起動の見張り。更新の直後に新旧のファイルが混ざって起動できないときは、1回だけ全部を読み直す。台本のデータには触らない -->
+<script>
+(function () {
+  var busy = false;
+  function note() {
+    if (document.getElementById('bootErr')) return;
+    var d = document.createElement('div'), b = document.createElement('button');
+    d.id = 'bootErr';
+    d.style.cssText = 'position:fixed;left:16px;right:16px;bottom:24px;z-index:99;padding:16px;border-radius:12px;background:#b3261e;color:#fff;font-size:16px;line-height:1.6';
+    d.textContent = 'アプリを起動できませんでした。台本のデータは残っています。ネットにつないで、もう一度読み込んでください。';
+    b.textContent = 'もう一度読み込む';
+    b.style.cssText = 'display:block;margin-top:10px;min-height:44px;padding:0 18px;border:0;border-radius:10px;font-size:16px';
+    b.onclick = function () { b.disabled = true; repair(); };
+    d.appendChild(b); document.body.appendChild(d);
+  }
+  function repair() {
+    if (busy) return;
+    busy = true;
+    fetch('sw.js', { cache: 'reload' }).then(function (r) { return r.text(); }).then(function (t) {
+      var list = (t.match(/'[\w.-]+\.(?:js|css|html)'/g) || []).map(function (s) { return s.slice(1, -1); }).concat('./');
+      return Promise.all(list.map(function (f) { return fetch(f, { cache: 'reload' }).then(function (r) { if (!r.ok) throw new Error(f); return r.blob(); }); }));
+    }).then(function () { location.reload(); }).catch(function () { busy = false; var d = document.getElementById('bootErr'); if (d) d.remove(); note(); });
+  }
+  window.addEventListener('error', function (e) {
+    if (window.ksReady || document.readyState === 'complete' || (e.target && e.target.tagName && e.target.tagName !== 'SCRIPT')) return;
+    var tried = true;
+    try { tried = !!sessionStorage.getItem('ks-repair'); sessionStorage.setItem('ks-repair', '1'); } catch (_) { /* 使えない環境 */ }
+    if (tried) note(); else repair();
+  }, true);
+})();
+</script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

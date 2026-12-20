@@ -1283,10 +1283,18 @@ $('menuBtn').onclick = e => {
   $('menu').style.top = `${$('menuBtn').closest('.bar').getBoundingClientRect().bottom + 6}px`;
 };
 
-// 全画面（使えるブラウザだけボタンを出す。iPad の Safari は使える）
+// 全画面（使えるブラウザだけボタンを出す）
 const root = document.documentElement, fullEl = () => document.fullscreenElement || document.webkitFullscreenElement;
-$('fullBtn').hidden = !(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+// iPad の全画面は、下へなぞるか、文字を打つと解除される。iPadOS の動きでアプリからは止められないので使わない。
+// ホーム画面のアイコンから開けば、はじめから画面いっぱいに出る（下へなぞっても変わらない）
+const isPad = /iPad|iPhone/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const fromIcon = navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+$('fullBtn').hidden = isPad ? fromIcon : !(document.fullscreenEnabled || document.webkitFullscreenEnabled);
 $('fullBtn').onclick = async () => {
+  if (isPad) {
+    say('iPadでは、ホーム画面のアイコンから開くと、画面いっぱいで使えます。下へなぞっても解除されません。\n\n1. Safariの共有ボタン（四角から上向きの矢印）を押す\n2.「ホーム画面に追加」を押す\n3. できたアイコンから開く\n\n大事：Safariで書いた台本は、アイコンのほうには出ないことがあります。先に「保存」でファイルにしておき、アイコンから開いたあと「ファイルから読み込む」で開いてください。');
+    return;
+  }
   try {
     if (fullEl()) await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
     else await (root.requestFullscreen || root.webkitRequestFullscreen).call(root);
@@ -1294,7 +1302,6 @@ $('fullBtn').onclick = async () => {
 };
 for (const n of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(n, () => {
   $('fullBtn').classList.toggle('on', !!fullEl());
-  root.classList.toggle('full', fullEl() === root && navigator.maxTouchPoints > 1); // iPad は左上に×が出るので、帯の中身を右へずらす
   $('fullBtn').title = fullEl() ? '全画面をやめる' : '全画面';
   $('fullBtn').setAttribute('aria-label', $('fullBtn').title);
 });
@@ -2937,5 +2944,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => { /* 使えない環境 */ });
 }
 renderHome();
+window.ksReady = true; // 起動できた（index.html の見張りが見る）
+try { sessionStorage.removeItem('ks-repair'); } catch (e) { /* 使えない環境 */ }
 // 使わなくなった動画と音を片付ける（消した直後に元へ戻す場合があるので、1日たったものだけ）
 setTimeout(() => db.cleanMedia(864e5).catch(console.error), 5000);
