@@ -331,7 +331,7 @@ iframe.clip { aspect-ratio: 16 / 9; border: 0; }
 .media-list { max-height: 38vh; overflow-y: auto; }
 .media-list div { display: flex; align-items: center; gap: 10px; min-height: 52px; border-top: 1px solid rgba(255,255,255,.12); }
 .media-list span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.media-list small { color: var(--muted); }
+.choices > small, .media-list small { color: var(--muted); }
 .media-list .btn { min-height: 44px; }
 .menu hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid #333b49; }
 .pal-fixed .ic { width: 36px; height: 36px; }

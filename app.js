@@ -2251,12 +2251,14 @@ async function mediaDialog(msg, files, fresh) {
       const pick = (label, only, cls, folder) => {
         const l = document.createElement('label'), f = document.createElement('input');
         l.className = cls; f.type = 'file'; f.hidden = true; f.multiple = !only; f.webkitdirectory = !!folder;
-        if (only) f.accept = only.ft === 'a' ? 'audio/*' : 'video/*';
+        // accept は付けない。audio/* を付けると、iPad で音のファイルが薄くなって選べないことがある。種類は選んだあとに確かめる
         l.append(label, f);
         f.onchange = () => { const got = visible(f.files); if (got.length) st.closeDlg({ files: got, only, folder }); };
         return l;
       };
-      body.append(pick('フォルダを選ぶ', null, 'btn primary', true), pick('ファイルをまとめて選ぶ（zip も）', null, 'btn'));
+      const hint = document.createElement('small');
+      hint.textContent = 'フォルダを選ぶ画面では、中のファイルは押せません。フォルダを開いて、そのまま「開く」を押してください。';
+      body.append(pick('フォルダを選ぶ', null, 'btn primary', true), hint, pick('ファイルをまとめて選ぶ（zip も）', null, 'btn'));
       for (const m of lack) {
         const row = document.createElement('div'), name = document.createElement('span');
         name.textContent = `${m.ft === 'a' ? '♪' : '▶'} ${m.fn || '（名前なし）'}`;
@@ -2471,7 +2473,7 @@ async function dropSound(cx, cy, size) {
   if (!at) return;
   const body = document.createElement('div'), l = document.createElement('label'), f = document.createElement('input');
   body.className = 'choices'; l.className = 'btn'; f.type = 'file'; f.hidden = true;
-  f.accept = 'audio/*,.mp3,.m4a,.aac,.wav,.aif,.aiff,.flac,.caf';
+  // accept は付けない（iPad で音のファイルが選べなくなることがある）
   f.onchange = () => { if (f.files[0]) st.closeDlg(f.files[0]); };
   l.append('音のファイルを選ぶ', f); body.appendChild(l);
   const file = await ask('ここに音を入れます。iPadの中や、iCloud Drive などのクラウドから選べます。' + (st.copyMedia ? '' : '\nコピーはしないので、元のファイルは台本と同じフォルダに置いておいてください。'), [{ label: 'やめる', value: null }], { body });
