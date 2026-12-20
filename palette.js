@@ -58,7 +58,7 @@ function render() {
     b.textContent = f.label; b.title = f.title;
     if (f.boxed) { const i = document.createElement('i'); i.textContent = f.label; b.replaceChildren(i); b.classList.add('boxed'); }
     if (f.icon) { b.innerHTML = f.icon; b.setAttribute('role', 'img'); b.setAttribute('aria-label', f.title); }
-    const color = () => (typeof f.color === 'function' ? f.color() : f.color);
+    const color = () => (f.color ? hooks.tone(typeof f.color === 'function' ? f.color() : f.color) : undefined);
     if (f.color) b.tint = color;
     b.addEventListener('pointerdown', e => {
       const size = SIZES[sizeI], k = hooks.pageScale(), ghost = document.createElement('div');

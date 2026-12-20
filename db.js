@@ -1,7 +1,7 @@
 // IndexedDB に台本・PDF・書き込みを保存する
 // docs : { id, name, created, updated, versions:[{vid,label,date,pages}], current }
 // pdfs : vid -> ArrayBuffer
-// notes: vid -> { pages: { [pageIndex]: item[] }, extra: [pageIndex...], ins: [pageIndex...], order: [pageIndex...] }
+// notes: vid -> { pages: { [pageIndex]: item[] }, extra: [pageIndex...], ins: [pageIndex...], order: [pageIndex...], toc: [{ v: タイトル, i: pageIndex }] }
 //   pageIndex は PDF の中での番号。order は画面に並べる順番、ins はあとから入れたページ、extra は移す先がなかったページ
 
 const DB_NAME = 'daihon-note';

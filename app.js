@@ -9,6 +9,8 @@ import { initPalette, recolorPalette } from './palette.js';
 import { openOverview, closeOverview } from './overview.js';
 import * as cue from './q.js';
 import { initCalc, floatWin } from './calc.js';
+import { initToc, moveToc } from './toc.js';
+import { LOOKS, paint } from './paper.js';
 import { printedPages, pageNames, plain, indexPage, findIn, urlsIn, looksUrl } from './find.js';
 import { readPage, loose } from './pageread.js';
 import { initCalendar } from './calendar.js';
@@ -33,7 +35,7 @@ const st = {
   ws: {}, wis: {}, // 太さの3つのボタンの中身と、選んでいるもの（道具ごと）
   get color() { return this.hues[this.tool === 'hl' ? 'hl' : 'pen']; },
   set color(c) { this.hues[this.tool === 'hl' ? 'hl' : 'pen'] = c; },
-  penOnly: true, palOpen: true, copyMedia: false, clip: null,
+  paperCol: 'white', penOnly: true, palOpen: true, copyMedia: false, clip: null,
   sel: null, undo: [], redo: [], pageEls: [],
 };
 
@@ -88,11 +90,11 @@ function loadPrefs() {
       st.wis[k] = [0, 1, 2].includes(p.wis?.[k]) ? p.wis[k] : [0, 1, 2].includes(p.wi) ? p.wi : 1;
     }
     st.saveTo = ['share', 'dl', 'dir'].includes(p.saveTo) ? p.saveTo : null;
-    Object.assign(st, { tool: WIDTHS[p.tool] || ['select', 'hand'].includes(p.tool) ? p.tool : 'pen', penOnly: p.penOnly ?? true, palOpen: p.palOpen ?? true, copyMedia: p.copyMedia === true });
+    Object.assign(st, { tool: WIDTHS[p.tool] || ['select', 'hand'].includes(p.tool) ? p.tool : 'pen', penOnly: p.penOnly ?? true, palOpen: p.palOpen ?? true, copyMedia: p.copyMedia === true, paperCol: LOOKS.includes(p.paperCol) ? p.paperCol : 'white' });
   }
 }
 function savePrefs() {
-  try { localStorage.setItem('daihon-prefs', JSON.stringify({ tool: st.tool, cols: st.cols, hues: st.hues, ws: st.ws, wis: st.wis, penOnly: st.penOnly, palOpen: st.palOpen, copyMedia: st.copyMedia, saveTo: st.saveTo })); } catch (e) { /* 使えない環境 */ }
+  try { localStorage.setItem('daihon-prefs', JSON.stringify({ tool: st.tool, cols: st.cols, hues: st.hues, ws: st.ws, wis: st.wis, penOnly: st.penOnly, palOpen: st.palOpen, copyMedia: st.copyMedia, saveTo: st.saveTo, paperCol: st.paperCol })); } catch (e) { /* 使えない環境 */ }
 }
 
 // ---------------- ホーム ----------------
@@ -365,7 +367,7 @@ async function openDoc(id, vid, focus) {
     const pdf = await openPdf(buf);
     st.pdf?.destroy?.();
     renderQ.clear();
-    find.close();
+    find.close(); toc.reset();
     Object.assign(st, { doc, ver, buf, pdf, texts: null, nums: null, names: null, links: {}, hits: [], hitAt: -1, thumbs: new Map(), notes: await db.getNotes(ver.vid), undo: [], redo: [], sel: null });
     st.sizes = [];
     for (let i = 1; i <= pdf.numPages; i++) {
@@ -499,16 +501,17 @@ async function pump() {
       const c = el.querySelector('canvas.pdf');
       const cssW = parseFloat(el.style.width);
       const want = Math.min(2600, Math.round(cssW * Math.min(2, window.devicePixelRatio || 1)));
-      if (+c.dataset.w === want) continue;
+      const look = st.paperCol, mark = `${want}${look}`;
+      if (c.dataset.w === mark) continue;
       const pdf = st.pdf;
       const page = await pdf.getPage(i + 1);
       const tmp = document.createElement('canvas');
       await renderPage(page, tmp, want / st.sizes[i].w, !st.ver.hide);
       if (pdf !== st.pdf) continue; // 描いている間に別の台本を開いた
-      c.width = tmp.width; c.height = tmp.height;
-      c.getContext('2d').drawImage(tmp, 0, 0);
+      paint(c, tmp, look);
       tmp.width = tmp.height = 0;
-      c.dataset.w = want;
+      c.dataset.w = mark;
+      if (look !== st.paperCol) renderQ.add(i); // 描いている間に紙の色を変えた
     } catch (e) { if (st.pdf) console.error(e); }
   }
   rendering = false;
@@ -665,7 +668,7 @@ window.addEventListener('resize', () => {
 // ---------------- 道具 ----------------
 function updateToolbar() {
   document.querySelectorAll('.tool').forEach(b => b.classList.toggle('on', b.dataset.tool === st.tool));
-  swatches.forEach((b, k) => { b.style.setProperty('--c', st.cols[k]); b.classList.toggle('on', st.cols[k] === st.color); });
+  swatches.forEach((b, k) => { b.style.setProperty('--c', ink.tone(st.cols[k])); b.classList.toggle('on', st.cols[k] === st.color); });
   const wk = widthKind();
   widthBtns.forEach((b, k) => {
     b.classList.toggle('on', st.wis[wk] === k);
@@ -707,7 +710,7 @@ function openPop(btn, title, ...nodes) {
   p.style.left = `${Math.max(10, Math.min(innerWidth - p.offsetWidth - 10, r.left + r.width / 2 - p.offsetWidth / 2))}px`;
 }
 function closePop() { $('pop').hidden = true; popBtn = null; }
-document.addEventListener('pointerdown', e => { if (popBtn && !e.target.closest('#pop')) closePop(); }, true);
+document.addEventListener('pointerdown', e => { if (popBtn && !e.target.closest('#pop') && !(popBtn === $('tocBtn') && popBtn.contains(e.target))) closePop(); }, true);
 
 const swatches = [...document.querySelectorAll('.swatch')], widthBtns = [...document.querySelectorAll('.width')];
 const penIfIdle = () => { if (['eraser', 'hand', 'select'].includes(st.tool)) st.tool = 'pen'; };
@@ -728,7 +731,7 @@ function openColorPop(btn, k) {
   grid.className = 'pop-colors';
   for (const c of MORE_COLORS) {
     const b = document.createElement('button');
-    b.className = 'swatch' + (c === st.cols[k] ? ' on' : ''); b.style.setProperty('--c', c); b.setAttribute('aria-label', c);
+    b.className = 'swatch' + (c === st.cols[k] ? ' on' : ''); b.style.setProperty('--c', ink.tone(c)); b.setAttribute('aria-label', c);
     b.onclick = () => { put(c); closePop(); };
     grid.appendChild(b);
   }
@@ -763,7 +766,7 @@ function openWidthPop(btn, kind, k) {
     const now = st.ws[kind][k] * twice;
     $('pop').firstElementChild.textContent = `${name}　${+now.toFixed(1)} pt`;
     for (const [b, p] of ptBtns) { const on = Math.abs(now - p) < 0.01; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
-    const v = st.ws[kind][k], s = pageScale(currentPage()), c = st.color;
+    const v = st.ws[kind][k], s = pageScale(currentPage()), c = ink.tone(st.color);
     svg.textContent = '';
     if (kind === 'eraser') svg.appendChild(ink.el('circle', { class: 'eraser-ring', cx: 130, cy: 95, r: v }));
     else if (kind === 'text') { const t = ink.el('text', { x: 130, y: 95 + v * s * 0.36, 'text-anchor': 'middle', 'font-size': v * s, fill: c }); t.textContent = 'あ'; svg.appendChild(t); }
@@ -789,6 +792,19 @@ $('copyMedia').onchange = async e => {
   for (const m of await usedMedia(st.doc.versions.map(v => v.vid))) if (db.isHeld(m.f)) { const { blob, name } = await db.getMedia(m.f); if (!await storeMedia([m.f], new File([blob], name, { type: blob.type }))) return; }
   toast('動画・音を、アプリの中にもコピーします', 2200);
 };
+// 紙の色。画面の見た目だけで、保存するものと書き出すPDFは変わらない
+function setPaper(v) {
+  st.paperCol = v;
+  ink.setNight(v === 'black');
+  for (const p of LOOKS) document.body.classList.toggle(`paper-${p}`, p === v);
+  for (const b of document.querySelectorAll('#paperCol button')) { b.classList.toggle('on', b.value === v); b.setAttribute('aria-pressed', b.value === v); }
+  updateToolbar();
+  if (!st.doc) return;
+  st.thumbs.clear();
+  st.pageEls.forEach((el, i) => { drawPage(i); if (el.querySelector('canvas.pdf').width > 1) renderQ.add(i); });
+  pump();
+}
+for (const b of document.querySelectorAll('#paperCol button')) b.onclick = () => { closeTextEdit(); setPaper(b.value); savePrefs(); $('menu').hidden = true; };
 $('penOnly').onchange = e => { st.penOnly = e.target.checked; savePrefs(); updateToolbar(); };
 
 // ---------------- 元に戻す ----------------
@@ -1158,7 +1174,7 @@ function eraseAt(i, x, y, scale) {
   const keep = [];
   const swap = (it, list) => { // 画面の絵も、それだけ入れ替える
     changed = true;
-    const old = g.nodes.get(it.id), now = list.map(ink.itemSvg);
+    const old = g.nodes.get(it.id), now = list.map(v => ink.itemSvg(v));
     if (!old?.isConnected) { lost = true; return; }
     old.replaceWith(...now);
     g.nodes.delete(it.id); g.boxes.delete(it.id);
@@ -1283,7 +1299,7 @@ function openTextEdit(i, it, existing) {
   ta.style.left = `${it.x * k - 8}px`;
   ta.style.top = `${it.y * k - 6}px`;
   ta.style.fontSize = `${Math.max(14, (it.s || 14) * k)}px`;
-  ta.style.color = it.c;
+  ta.style.color = ink.tone(it.c);
   ta.placeholder = '文字を入力';
   el.appendChild(ta);
   te = { i, it, existing, ta, before: ink.clone(items(i)) };
@@ -1697,7 +1713,7 @@ async function fillRow(r, again) {
     oldBox.innerHTML = '<img alt="">';
     oldBox.querySelector('img').src = await thumb(st.pdf, 'o', row.oi);
     const svg = ink.el('svg', { viewBox: `0 0 ${s.w} ${s.h}` });
-    ink.drawSvg(svg, row.items);
+    ink.drawSvg(svg, row.items, false);
     oldBox.appendChild(svg);
   }
   const nb = r.querySelector('.rv-thumb.new');
@@ -1708,7 +1724,7 @@ async function fillRow(r, again) {
   nb.querySelector('img').src = await thumb(rv.newPdf, 'n', row.target);
   const svg = ink.el('svg', { viewBox: `0 0 ${vp.width} ${vp.height}` });
   const { out, warnBoxes } = movedItems(row);
-  ink.drawSvg(svg, out);
+  ink.drawSvg(svg, out, false);
   for (const b of warnBoxes) svg.appendChild(ink.el('rect', { x: b.x - 5, y: b.y - 5, width: b.w + 10, height: b.h + 10, fill: 'none', stroke: '#f0a020', 'stroke-width': 3, 'stroke-dasharray': '6 4' }));
   nb.appendChild(svg);
 }
@@ -1734,7 +1750,7 @@ $('rvApply').onclick = async () => {
       } else orphans.push(row);
     }
     let buf = rv.newBuf;
-    const extra = [], ins = [], placed = new Map();
+    const extra = [], ins = [], placed = new Map(), tail = new Map();
     const keepRows = orphans.filter(r => r.ins || $('rvAppend').checked);
     if (keepRows.length) {
       busy('移す先がないページを最後に付けています…', 0.4);
@@ -1742,7 +1758,7 @@ $('rvApply').onclick = async () => {
       keepRows.forEach((row, k) => {
         const idx = rv.newPdf.numPages + k;
         pages[idx] = ink.clone(row.items).map(it => ({ ...it, id: db.uid() }));
-        if (row.ins) { ins.push(idx); placed.set(row.oi, idx); } else extra.push(idx);
+        if (row.ins) { ins.push(idx); placed.set(row.oi, idx); } else { extra.push(idx); tail.set(row.oi, idx); }
       });
     }
     // 入れたページは、前にあったページの移り先の後ろへ置く
@@ -1755,6 +1771,8 @@ $('rvApply').onclick = async () => {
       else if (to.get(oi) >= 0) last = to.get(oi);
     }
     order.push(...extra);
+    for (const [oi, i] of [...placed, ...tail]) to.set(oi, i);
+    const moved = moveToc(st.notes.toc, st.notes.order, to);
     busy('保存しています…', 0.8);
     const vid = db.uid();
     const now = Date.now();
@@ -1762,7 +1780,7 @@ $('rvApply').onclick = async () => {
     const nPages = pdfCheck.numPages;
     pdfCheck.destroy();
     await db.putPdf(vid, buf);
-    await db.putNotes(vid, { pages, extra, warn, ins, order });
+    await db.putNotes(vid, { pages, extra, warn, ins, order, toc: moved.toc });
     st.doc.versions.push({ vid, label: rv.name, date: now, pages: nPages, hide: false, from: st.ver.vid });
     st.doc.current = vid;
     st.doc.updated = now;
@@ -1771,7 +1789,7 @@ $('rvApply').onclick = async () => {
     rv.io?.disconnect(); rv.newPdf.destroy(); rv = null;
     busy(false);
     await openDoc(st.doc.id);
-    say(`新しい稿に書き込みを移しました。${nWarn ? `\nオレンジの点線の枠（${nWarn} か所）は位置が合っているか確かめてください。書き込みを直すか「選択」で動かすと枠は消えます。` : ''}${ins.length ? `\nあとから入れたページ（${ins.length} ページ）も引き継ぎました。` : ''}${extra.length ? `\n移す先がなかった ${extra.length} ページは最後に付けました。` : ''}\n前の版はメニューの「版の履歴」から見られます。`);
+    say(`新しい稿に書き込みを移しました。${nWarn ? `\nオレンジの点線の枠（${nWarn} か所）は位置が合っているか確かめてください。書き込みを直すか「選択」で動かすと枠は消えます。` : ''}${ins.length ? `\nあとから入れたページ（${ins.length} ページ）も引き継ぎました。` : ''}${moved.near ? `\n目次の ${moved.near} 項目は、元のページが新しい稿にないので、すぐ前のページに付けました。` : ''}${extra.length ? `\n移す先がなかった ${extra.length} ページは最後に付けました。` : ''}\n前の版はメニューの「版の履歴」から見られます。`);
   } catch (err) {
     busy(false);
     console.error(err);
@@ -1935,7 +1953,9 @@ function showOverview(current = currentPage()) {
       const pdf = st.pdf;
       if (!st.thumbs.has(i)) {
         st.thumbs.set(i, (async () => {
-          const c = await renderPage(await pdf.getPage(i + 1), document.createElement('canvas'), 320 / st.sizes[i].w, !st.ver.hide);
+          const tmp = await renderPage(await pdf.getPage(i + 1), document.createElement('canvas'), 320 / st.sizes[i].w, !st.ver.hide), c = document.createElement('canvas');
+          paint(c, tmp, st.paperCol);
+          tmp.width = tmp.height = 0;
           const u = c.toDataURL('image/jpeg', 0.75);
           c.width = c.height = 0;
           return u;
@@ -1953,7 +1973,7 @@ function showOverview(current = currentPage()) {
     onOrder(order) { st.notes.order = order; scheduleSave(); },
     onOpen: hideOverview,
     async onRemove(i) {
-      const ok = await ask(`このページ（${pLabel(i)}）を外します。書き込みも消え、元に戻せません。`, [{ label: 'やめる', value: false }, { label: '外す', value: true, primary: true }]);
+      const ok = await ask(`このページ（${pLabel(i)}）を外します。書き込み${st.notes.toc?.some(e => e.i === i) ? 'と、このページの目次' : ''}も消え、元に戻せません。`, [{ label: 'やめる', value: false }, { label: '外す', value: true, primary: true }]);
       if (!ok) return;
       try {
         busy('ページを外しています…', 0.4);
@@ -1962,7 +1982,7 @@ function showOverview(current = currentPage()) {
         const shift = list => (list || []).filter(v => v !== i).map(v => (v > i ? v - 1 : v));
         const keys = o => Object.fromEntries(Object.entries(o || {}).filter(([k]) => +k !== i).map(([k, v]) => [+k > i ? k - 1 : +k, v]));
         const near = n.order[Math.max(0, posOf(i) - 1)];
-        await db.putPdfNotes(st.ver.vid, buf, { ...n, pages: keys(n.pages), warn: keys(n.warn), extra: shift(n.extra), ins: shift(n.ins), order: shift(n.order) });
+        await db.putPdfNotes(st.ver.vid, buf, { ...n, pages: keys(n.pages), warn: keys(n.warn), extra: shift(n.extra), ins: shift(n.ins), order: shift(n.order), toc: (n.toc || []).filter(e => e.i !== i).map(e => ({ ...e, i: e.i > i ? e.i - 1 : e.i })) });
         st.ver.pages--;
         await db.putDoc(st.doc);
         await openDoc(st.doc.id);
@@ -2088,7 +2108,7 @@ async function openQlist() {
     const show = [...r.near.strokes, ...r.near.texts];
     if (show.length) {
       const b = ink.unionBox(show), svg = ink.el('svg', { class: 'ink', viewBox: `${b.x - 2} ${b.y - 2} ${b.w + 4} ${b.h + 4}` });
-      ink.drawSvg(svg, show);
+      ink.drawSvg(svg, show, false);
       d.querySelector('.q-ink').appendChild(svg);
     } else d.querySelector('.q-ink').style.visibility = 'hidden';
     r.inp = d.querySelector('input');
@@ -2807,6 +2827,7 @@ function loadTexts() {
       if (ls.length) links[i] = ls;
     }
     if (st.pdf !== pdf) return null;
+    st.named = pdf;
     const ours = new Set([...(st.notes.ins || []), ...(st.notes.extra || [])]); // アプリで入れたページや、前の稿のページは数えない
     st.nums = st.doc.kind === 'note' ? null : printedPages(out.map((t, i) => (ours.has(i) ? null : t)), st.sizes);
     st.links = links;
@@ -2973,13 +2994,34 @@ $('findInput').onkeydown = async e => {
 $('findPrev').onclick = () => stepHit(-1);
 $('findNext').onclick = () => stepHit(1);
 
+// ---------------- 目次 ----------------
+const toc = initToc({
+  btn: $('tocBtn'),
+  list: () => st.notes.toc || [],
+  setList: l => { st.notes.toc = l; },
+  order: () => st.notes.order,
+  name: pageName, label: pLabel, current: currentPage,
+  ready() { const pdf = st.pdf; return st.doc.kind === 'note' || st.named === pdf ? null : waitNames(pdf); },
+  go: i => { closeTextEdit(); scrollToPage(i); },
+  save: scheduleSave,
+  open: box => openPop($('tocBtn'), '目次', box),
+  close: closePop,
+  isOpen: () => popBtn === $('tocBtn'),
+});
+// 印刷されたページ番号が読めるまで待つ → その間に別の台本を開いたら false
+async function waitNames(pdf) {
+  loadTexts().catch(() => { st.named = pdf; });
+  while (st.pdf === pdf && st.named !== pdf) await new Promise(r => setTimeout(r, 100));
+  return st.pdf === pdf;
+}
+
 // ---------------- 電卓 ----------------
 const underBar = () => (document.querySelector('.screen:not([hidden]) .bar')?.getBoundingClientRect().bottom || 0) + 4;
 // 電卓の答えと、カレンダーの日付を、台本へドラッグして文字で置く
 const wordDrop = {
   top: underBar,
   size: () => width('text') * pageScale(currentPage()),
-  color: () => st.hues.pen,
+  color: () => ink.tone(st.hues.pen),
   hint: text => toast(text, 1800),
   drop(text, cx, cy) {
     const at = dropAt(cx, cy);
@@ -2997,6 +3039,7 @@ const cal = initCalendar(wordDrop);
 
 // ---------------- 起動 ----------------
 loadPrefs();
+setPaper(st.paperCol);
 initPalette({
   ask,
   fixed: [
@@ -3008,7 +3051,7 @@ initPalette({
     { icon: icon('<path d="M9 18V5.5l10-2V16"/><circle cx="6.5" cy="18" r="2.5" fill="currentColor"/><circle cx="16.5" cy="16" r="2.5" fill="currentColor"/>'), title: '音楽や効果音', w: s => 60 * s, h: s => 18 * s, drop: dropSound, color: '#1b1b1b' },
     { icon: icon('<path d="M10 14a4 4 0 0 0 5.7 0l3.3-3.3a4 4 0 0 0-5.7-5.7L12 6.3"/><path d="M14 10a4 4 0 0 0-5.7 0L5 13.3A4 4 0 0 0 10.7 19l1.3-1.3"/>'), title: 'リンク（ネットのページを開くボタン）', w: s => 60 * s, h: s => 18 * s, drop: dropLink, color: '#1b1b1b' },
   ],
-  color: () => st.hues.pen,
+  color: () => ink.tone(st.hues.pen), tone: ink.tone,
   pageScale: () => pageScale(currentPage()),
   drop(lines, cx, cy, widths) {
     const page = document.elementFromPoint(cx, cy)?.closest('.page');

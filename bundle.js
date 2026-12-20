@@ -98,6 +98,7 @@ function cleanNotes(notes, nPages, media) {
     if (ok.length) out.pages[+k] = ok;
   }
   for (const k of ['extra', 'ins', 'order']) if (Array.isArray(notes?.[k])) out[k] = [...new Set(notes[k].filter(inRange))];
+  if (Array.isArray(notes?.toc)) out.toc = notes.toc.filter(e => e && inRange(e.i) && str(e.v, 100).trim()).slice(0, 500).map(e => ({ v: str(e.v, 100), i: e.i }));
   for (const [k, list] of Object.entries(notes?.warn || {})) {
     if (!inRange(+k) || !Array.isArray(list)) continue;
     const ok = list.filter(b => b && [b.x, b.y, b.w, b.h].every(num)).map(b => ({ x: b.x, y: b.y, w: b.w, h: b.h }));

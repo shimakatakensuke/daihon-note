@@ -11,6 +11,8 @@
 //  a があるものは自動の番号。上から 1, 2, 3 … と振り直す
 //  g があるものは、同じ g のもの同士をひとまとまりで選ぶ（記号パレットから置いたもの）
 
+import { shade } from './paper.js';
+
 export const NS = 'http://www.w3.org/2000/svg';
 export const PEN_W = [1.1, 2, 3.6];
 export const HL_W = [7, 11, 17];
@@ -201,16 +203,22 @@ export function el(tag, attrs) {
   return e;
 }
 
-export function itemSvg(it) {
+// 黒い紙のときは、画面に出す色だけを変える（it.c はそのまま）
+let night = false;
+export const setNight = on => { night = on; };
+export const tone = c => (night ? shade(c) : c);
+
+export function itemSvg(it, dark = night) {
+  const col = dark ? shade(it.c) : it.c;
   if (it.ro && it.t !== 's') {
-    const { ro, ...flat } = it, b = rawBox(it), e = itemSvg(flat);
+    const { ro, ...flat } = it, b = rawBox(it), e = itemSvg(flat, dark);
     e.setAttribute('transform', `rotate(${ro} ${b.x + b.w / 2} ${b.y + b.h / 2})`);
     return e;
   }
   if (it.t === 's') {
     const hl = it.k === 'hl';
     const e = el('path', {
-      d: pathD(it.p), fill: 'none', stroke: it.c, 'stroke-width': it.w,
+      d: pathD(it.p), fill: 'none', stroke: col, 'stroke-width': it.w,
       'stroke-linecap': hl ? 'butt' : 'round', 'stroke-linejoin': 'round',
     });
     if (hl) { e.setAttribute('stroke-opacity', '0.38'); e.setAttribute('class', 'hl'); }
@@ -219,15 +227,15 @@ export function itemSvg(it) {
   }
   if (it.t === 'b') {
     const box = { x: it.x, y: it.y, width: it.w, height: it.h }, e = el('g', {});
-    e.append(el('rect', { ...box, class: 'hl', fill: it.c, 'fill-opacity': MARK.fill }), el('rect', { ...box, fill: 'none', stroke: it.c, 'stroke-width': MARK.line })); // 枠は、濃い地の上でも見えるように重ねる
+    e.append(el('rect', { ...box, class: 'hl', fill: col, 'fill-opacity': MARK.fill }), el('rect', { ...box, fill: 'none', stroke: col, 'stroke-width': MARK.line })); // 枠は、濃い地の上でも見えるように重ねる
     e.dataset.id = it.id;
     return e;
   }
   if (it.t === 'n') {
     const b = numBox(it);
     const g = el('g', {});
-    g.appendChild(el('rect', { x: b.x, y: b.y, width: b.w, height: b.h, fill: 'rgba(255,255,255,.55)', stroke: it.c, 'stroke-width': Math.max(1, b.h / 14) }));
-    const t = el('text', { x: it.x, y: it.y + b.h * 0.36, 'text-anchor': 'middle', 'font-size': b.h * 0.95, fill: it.c, 'font-family': 'Helvetica, Arial, sans-serif' });
+    g.appendChild(el('rect', { x: b.x, y: b.y, width: b.w, height: b.h, fill: dark ? 'rgba(18,18,18,.6)' : 'rgba(255,255,255,.55)', stroke: col, 'stroke-width': Math.max(1, b.h / 14) }));
+    const t = el('text', { x: it.x, y: it.y + b.h * 0.36, 'text-anchor': 'middle', 'font-size': b.h * 0.95, fill: col, 'font-family': 'Helvetica, Arial, sans-serif' });
     t.textContent = it.n;
     g.appendChild(t);
     g.dataset.id = it.id;
@@ -235,7 +243,7 @@ export function itemSvg(it) {
   }
   if (it.t === 'x') {
     const s = it.s || 14;
-    const t = el('text', { x: it.x, y: it.y, 'font-size': s, fill: it.c, 'font-family': '-apple-system, "Hiragino Sans", "Yu Gothic UI", sans-serif' });
+    const t = el('text', { x: it.x, y: it.y, 'font-size': s, fill: col, 'font-family': '-apple-system, "Hiragino Sans", "Yu Gothic UI", sans-serif' });
     textLines(it).forEach((l, i) => {
       const sp = el('tspan', { x: it.x, y: it.y + s * (i + 1) * 1.3 - s * 0.3 });
       sp.textContent = l || ' ';
@@ -248,7 +256,7 @@ export function itemSvg(it) {
     // 音とリンク：左の丸を押すと、再生・停止か、ページを開く。札のほかの所は、ペンで動かすときに持つ
     const { f, u, ln, ...pic } = it, o = el('g', {}), b = el('g', { class: 'media-open' }), r = it.h * 0.36, cx = it.x + it.h / 2, cy = it.y + it.h / 2;
     b.dataset.m = it.id;
-    o.appendChild(itemSvg(pic));
+    o.appendChild(itemSvg({ ...pic, lb: 1 }, dark));
     if (ln) {
       const a = r * 0.42;
       b.append(el('rect', { x: it.x, y: it.y, width: it.h, height: it.h, fill: 'transparent' }), el('circle', { cx, cy, r, fill: '#2f7cf6' }),
@@ -267,7 +275,7 @@ export function itemSvg(it) {
   if (it.u || it.f) {
     // リンク付き：右上の丸を押すと開く
     const { u, f, ...pic } = it, g = el('g', {}), r = Math.min(10, it.h * 0.3, it.w * 0.3), cx = it.x + it.w - r - 2, cy = it.y + r + 2;
-    g.appendChild(itemSvg(pic));
+    g.appendChild(itemSvg({ ...pic, lb: 1 }, dark));
     const b = el('g', { class: 'media-open' });
     b.append(el('circle', { cx, cy, r: r * 1.7, fill: 'transparent' }), el('circle', { cx, cy, r, fill: '#2f7cf6', stroke: '#fff', 'stroke-width': r / 7 }),
       el('path', { d: `M${cx - r * 0.3} ${cy - r * 0.5}L${cx + r * 0.55} ${cy}L${cx - r * 0.3} ${cy + r * 0.5}Z`, fill: '#fff' }));
@@ -277,13 +285,15 @@ export function itemSvg(it) {
   }
   const e = el('image', { x: it.x, y: it.y, width: it.w, height: it.h, preserveAspectRatio: 'none' });
   e.setAttribute('href', it.src);
+  // 取り込んだ手書き（透明な絵）は明るさを裏返し、写真や札は少し暗くするだけ
+  if (dark) { if (it.ph || it.ft || it.lb) e.setAttribute('opacity', '0.85'); else e.setAttribute('filter', 'url(#nightInk)'); }
   e.dataset.id = it.id;
   return e;
 }
 
-export function drawSvg(svg, items) {
+export function drawSvg(svg, items, dark = night) {
   svg.textContent = '';
-  for (const it of items) svg.appendChild(itemSvg(it));
+  for (const it of items) svg.appendChild(itemSvg(it, dark));
 }
 
 // ---- canvas（書き出し・プレビュー用）----
