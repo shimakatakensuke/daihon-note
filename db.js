@@ -96,7 +96,11 @@ export const putWords = list => tx('notes', 'readwrite', s => { s.put(list, WORD
 // 動画と音（PDF と同じ場所に、名前を分けて入れる）。{ blob, name, at }
 const MEDIA = 'media:';
 export const putMedia = (id, blob, name) => tx('pdfs', 'readwrite', s => { s.put({ blob, name, at: Date.now() }, MEDIA + id); });
-export const getMedia = id => tx('pdfs', 'readonly', s => req(s.get(MEDIA + id)));
+// コピーを残さない動画と音。選んだファイルをそのまま使い、アプリを閉じると忘れる。id -> { blob, name }
+const held = new Map();
+export const holdMedia = (id, blob, name) => { held.set(id, { blob, name }); };
+export const isHeld = id => held.has(id);
+export const getMedia = async id => held.get(id) || tx('pdfs', 'readonly', s => req(s.get(MEDIA + id)));
 const mediaKeys = async () => (await tx('pdfs', 'readonly', s => req(s.getAllKeys()))).filter(k => String(k).startsWith(MEDIA));
 async function usedKeys() {
   const used = new Set();
@@ -105,7 +109,9 @@ async function usedKeys() {
   }
   return used;
 }
-// 端末にある動画と音の一覧 → [{ id, name, size, used: どれかの台本で使っているか }]
+// 手元で使える動画と音（コピーと、いま選んであるもの）→ [{ id, name, size }]
+export const reachable = async () => [...[...held].map(([id, m]) => ({ id, name: m.name || '', size: m.blob.size })), ...await listMedia()];
+// アプリの中にコピーがある動画と音の一覧 → [{ id, name, size, used: どれかの台本で使っているか }]
 export async function listMedia() {
   const keys = await mediaKeys(), used = keys.length ? await usedKeys() : null, out = [];
   for (const k of keys) { const m = await tx('pdfs', 'readonly', s => req(s.get(k))); if (m?.blob) out.push({ id: k.slice(MEDIA.length), name: m.name || '', size: m.blob.size, used: used.has(k) }); }

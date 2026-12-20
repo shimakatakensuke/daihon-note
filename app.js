@@ -3,7 +3,7 @@ import { openPdf, renderPage } from './lib.js';
 import * as ink from './ink.js';
 import { readPageAnnots, countAnnots, exportPdf, appendPages, removePage, blankPdf } from './io.js';
 import * as mig from './migrate.js';
-import { isBundle, packDoc, unpackDoc, usedMedia, linkLocal } from './bundle.js';
+import { isBundle, packDoc, unpackDoc, usedMedia, linkLocal, peekDoc } from './bundle.js';
 import { cleanShape } from './shapes.js';
 import { initPalette, recolorPalette } from './palette.js';
 import { openOverview, closeOverview } from './overview.js';
@@ -31,7 +31,7 @@ const st = {
   ws: {}, wis: {}, // 太さの3つのボタンの中身と、選んでいるもの（道具ごと）
   get color() { return this.hues[this.tool === 'hl' ? 'hl' : 'pen']; },
   set color(c) { this.hues[this.tool === 'hl' ? 'hl' : 'pen'] = c; },
-  penOnly: true, palOpen: true, clip: null,
+  penOnly: true, palOpen: true, copyMedia: false, clip: null,
   sel: null, undo: [], redo: [], pageEls: [],
 };
 
@@ -86,11 +86,11 @@ function loadPrefs() {
       st.wis[k] = [0, 1, 2].includes(p.wis?.[k]) ? p.wis[k] : [0, 1, 2].includes(p.wi) ? p.wi : 1;
     }
     st.saveTo = ['share', 'dl', 'dir'].includes(p.saveTo) ? p.saveTo : null;
-    Object.assign(st, { tool: WIDTHS[p.tool] || ['select', 'hand'].includes(p.tool) ? p.tool : 'pen', penOnly: p.penOnly ?? true, palOpen: p.palOpen ?? true });
+    Object.assign(st, { tool: WIDTHS[p.tool] || ['select', 'hand'].includes(p.tool) ? p.tool : 'pen', penOnly: p.penOnly ?? true, palOpen: p.palOpen ?? true, copyMedia: p.copyMedia === true });
   }
 }
 function savePrefs() {
-  try { localStorage.setItem('daihon-prefs', JSON.stringify({ tool: st.tool, cols: st.cols, hues: st.hues, ws: st.ws, wis: st.wis, penOnly: st.penOnly, palOpen: st.palOpen, saveTo: st.saveTo })); } catch (e) { /* 使えない環境 */ }
+  try { localStorage.setItem('daihon-prefs', JSON.stringify({ tool: st.tool, cols: st.cols, hues: st.hues, ws: st.ws, wis: st.wis, penOnly: st.penOnly, palOpen: st.palOpen, copyMedia: st.copyMedia, saveTo: st.saveTo })); } catch (e) { /* 使えない環境 */ }
 }
 
 // ---------------- ホーム ----------------
@@ -109,40 +109,40 @@ async function renderHome() {
     if (d.thumb) li.querySelector('.thumb').style.backgroundImage = `url(${d.thumb})`;
     li.querySelector('.name').textContent = d.name;
     li.querySelector('.sub').textContent = d.kind === 'note' ? `ノート・${v?.pages || 1}ページ・${fmtDate(d.updated)}` : `${v?.label || ''}・${d.versions.length}版・${fmtDate(d.updated)}`;
-    li.querySelector('.thumb').onclick = () => openDoc(d.id);
-    li.querySelector('[data-a=open]').onclick = () => openDoc(d.id);
+    li.querySelector('.thumb').onclick = () => openListed(d.id);
+    li.querySelector('[data-a=open]').onclick = () => openListed(d.id);
     li.querySelector('[data-a=rename]').onclick = async () => {
       const n = await ask('名前', [{ label: 'やめる', value: null }, { label: '変える', value: '__input', primary: true }], { input: d.name });
       if (n && n.trim()) { d.name = n.trim(); await db.putDoc(d); renderHome(); }
     };
     li.querySelector('[data-a=del]').onclick = async () => {
-      const ids = (await usedMedia(d.versions.map(x => x.vid))).filter(m => m.have).map(m => m.f), has = ids.length > 0;
-      const ok = await ask(`「${d.name}」を削除します。書き込みも全部消え、元に戻せません。${has ? '\n\n取り込んだ動画・音は、残しておくと、保存したファイルを開いたときに自動でつながります。' : ''}`, [{ label: 'やめる', value: null }, ...(has ? [{ label: '動画・音も消す', value: 'all' }] : []), { label: has ? '台本だけ消す' : '削除する', value: 'doc', primary: true }]);
+      const own = new Set((await usedMedia(d.versions.map(x => x.vid))).map(m => m.f)), ids = (await db.listMedia()).map(m => m.id).filter(id => own.has(id)), has = ids.length > 0;
+      const ok = await ask(`「${d.name}」を削除します。書き込みも全部消え、元に戻せません。${has ? '\n\nアプリの中にコピーした動画・音は、残しておくと、保存したファイルを開いたときに自動でつながります。' : ''}`, [{ label: 'やめる', value: null }, ...(has ? [{ label: '動画・音も消す', value: 'all' }] : []), { label: has ? '台本だけ消す' : '削除する', value: 'doc', primary: true }]);
       if (ok) { await (ok === 'all' ? db.unkeepMedia(ids) : db.keepMedia(ids)); await db.deleteDoc(d); st.clip = null; await db.cleanMedia(0).catch(console.error); renderHome(); }
     };
     ul.appendChild(li);
   }
   showLeft().catch(console.error);
 }
-// どの台本でも使っていないが、残してある動画・音
+// アプリの中にある動画・音のコピー
 async function showLeft() {
-  const left = (await db.listMedia()).filter(m => !m.used), b = $('leftMedia');
+  const left = await db.listMedia(), b = $('leftMedia');
   b.hidden = !left.length;
-  b.textContent = `台本で使っていない動画・音 ${left.length}個（${sizeText(left.reduce((a, m) => a + m.size, 0))}）を整理…`;
+  b.textContent = `アプリの中にある動画・音のコピー ${left.length}個（${sizeText(left.reduce((a, m) => a + m.size, 0))}）を整理…`;
 }
 $('leftMedia').onclick = async () => {
   for (;;) {
-    const left = (await db.listMedia()).filter(m => !m.used);
+    const left = await db.listMedia();
     if (!left.length) break;
     const rows = document.createElement('div');
     rows.className = 'media-list';
     for (const m of left) {
       const row = document.createElement('div'), name = document.createElement('span'), size = document.createElement('small'), del = document.createElement('button');
-      name.textContent = m.name || '（名前なし）'; size.textContent = sizeText(m.size);
+      name.textContent = m.name || '（名前なし）'; size.textContent = `${m.used ? '使用中・' : ''}${sizeText(m.size)}`;
       del.className = 'btn'; del.textContent = '消す'; del.onclick = () => st.closeDlg([m.id]);
       row.append(name, size, del); rows.append(row);
     }
-    const ids = await ask('保存した台本を開いたときにつなぐため、残してある動画・音です。\n消すと、その台本では選び直しになります。', [{ label: '全部消す', value: left.map(m => m.id) }, { label: '閉じる', value: null, primary: true }], { body: rows });
+    const ids = await ask('アプリの中にある、動画・音のコピーです。\n消すと空きが増えます。使用中のものは、次から台本を開いたときに元のファイルを選びます。元のファイルがないものは消さないでください。', [{ label: '全部消す', value: left.map(m => m.id) }, { label: '閉じる', value: null, primary: true }], { body: rows });
     if (!ids) break;
     await db.unkeepMedia(ids);
     await db.deleteMedia(ids);
@@ -271,7 +271,62 @@ async function noteThumb() {
 }
 
 // 保存した台本のファイルを、新しい台本として開く
-async function openBundle(f, media = []) {
+// 一覧から開く。動画・音が手元になければ、フォルダを選んでもらう
+async function openListed(id) {
+  await openDoc(id);
+  if (st.doc?.id === id && !$('viewer').hidden && (await usedMedia(st.doc.versions.map(v => v.vid))).some(m => !m.have)) mediaDialog(ASK_MEDIA);
+}
+const ASK_MEDIA = 'この台本の動画・音が入っているフォルダを選んでください。\n「あとで」を押しても、書き込みはできます。';
+// フォルダから開く：中の台本を開き、同じフォルダの動画・音をつなぐ
+const visible = list => [...list].filter(f => !f.name.startsWith('.')); // Mac が作る ._ のファイルなどは除く
+$('openDir').onchange = async e => {
+  const files = visible(e.target.files);
+  e.target.value = '';
+  if (!files.length) return;
+  try {
+    const found = [];
+    for (const f of files) if (!mediaType(f) && (/\.(ks|daihon)$/i.test(f.name) && await isBundle(f))) found.push(f);
+    if (!found.length) { say('このフォルダには、保存した台本（.ks）がありません。\n台本のPDFは「ファイルから読み込む」で開いてください。'); return; }
+    found.sort((a, b) => b.lastModified - a.lastModified);
+    let f = found[0];
+    if (found.length > 1) {
+      const rows = document.createElement('div');
+      rows.className = 'media-list';
+      for (const v of found) {
+        const row = document.createElement('div'), name = document.createElement('span'), at = document.createElement('small'), b = document.createElement('button');
+        name.textContent = v.name.replace(/\.\w+$/, ''); at.textContent = fmtDate(v.lastModified);
+        b.className = 'btn'; b.textContent = '開く'; b.onclick = () => st.closeDlg(v);
+        row.append(name, at, b); rows.append(row);
+      }
+      f = await ask('どの台本を開きますか？（新しい順）', [{ label: 'やめる', value: null }], { body: rows });
+      if (!f) return;
+    }
+    const media = [];
+    for (const v of files) if (mediaType(v) || await isZip(v)) media.push(v);
+    await openBundle(f, media, true);
+  } catch (err) { busy(false); console.error(err); say('開けませんでした。\n' + (err?.message || err)); }
+};
+// 同じ台本がアプリの中にもうあるとき、増やさずにそれを開くか → 開く台本。ファイルのほうを新しく開くときは null、やめるときは undefined
+async function already(f) {
+  const h = await peekDoc(f), same = h ? (await db.listDocs()).filter(d => d.id === h.id || d.src === h.id) : [];
+  if (!same.length) return null;
+  const eq = same.find(d => d.updated === h.updated || (d.fileAt === h.updated && d.updated === d.created)); // 中身が同じ（あとの条件は、このファイルから開いたまま、まだ何も書いていないもの）
+  if (eq) return eq;
+  const d = same[0], r = await ask(`「${d.name}」は、アプリの中にもあり、中身が違います。どちらを開きますか？\n\nアプリの中：${fmtDate(d.updated)} に書き込み\nファイル：${fmtDate(h.updated)} に書き込み`,
+    [{ label: 'やめる', value: undefined }, { label: 'ファイルのほう（別の台本として追加）', value: 'file' }, { label: 'アプリの中のほう', value: 'app', primary: true }]);
+  return r === 'app' ? d : r && null;
+}
+
+// dir: フォルダから開いたか
+async function openBundle(f, media = [], dir = false) {
+  const old = await already(f);
+  if (old === undefined) return;
+  if (old) {
+    await openDoc(old.id);
+    const used = await usedMedia(st.doc.versions.map(v => v.vid));
+    if (used.length && (media.length || used.some(m => !m.have))) await mediaDialog(ASK_MEDIA, media.length ? media : null, dir);
+    return;
+  }
   busy('台本を読み込んでいます…', 0.3);
   const { doc, pdf, dropped } = await unpackDoc(f, async buf => {
     const p = await openPdf(buf);
@@ -290,7 +345,7 @@ async function openBundle(f, media = []) {
   if (dropped) await ask(`読み取れない書き込みが ${dropped} 件あり、取り除きました。`, [{ label: 'OK', value: true, primary: true }]);
   const used = await usedMedia(vids);
   if (used.length && used.every(m => m.have)) toast('この端末にある動画・音をつなぎました', 2200);
-  if (used.some(m => !m.have)) mediaDialog('この台本では、動画や音を使っています。\nメディアの zip を選ぶと、再生できるようになります。', media.length ? media : null);
+  if (used.some(m => !m.have)) mediaDialog(ASK_MEDIA, media.length ? media : null, dir);
 }
 
 // ---------------- 台本ビュー ----------------
@@ -565,6 +620,7 @@ function updateToolbar() {
   $('palBtn').classList.toggle('on', st.palOpen);
   recolorPalette();
   $('penOnly').checked = st.penOnly;
+  $('copyMedia').checked = st.copyMedia;
   $('pages').classList.toggle('draw-all', !st.penOnly && st.tool !== 'hand');
 }
 document.querySelectorAll('.tool').forEach(b => b.onclick = () => {
@@ -665,6 +721,17 @@ function openWidthPop(btn, kind, k) {
   sync();
 }
 $('palBtn').onclick = () => { st.palOpen = !st.palOpen; savePrefs(); updateToolbar(); };
+$('mFolder').onchange = async e => {
+  const files = visible(e.target.files);
+  e.target.value = ''; $('menu').hidden = true;
+  if (files.length) { closeTextEdit(); await mediaDialog('', files, true); }
+};
+$('copyMedia').onchange = async e => {
+  st.copyMedia = e.target.checked; savePrefs(); $('menu').hidden = true;
+  if (!st.copyMedia) { toast('これから入れる動画・音は、コピーしません', 2200); return; }
+  for (const m of await usedMedia(st.doc.versions.map(v => v.vid))) if (db.isHeld(m.f)) { const { blob, name } = await db.getMedia(m.f); if (!await storeMedia([m.f], new File([blob], name, { type: blob.type }))) return; }
+  toast('動画・音を、アプリの中にもコピーします', 2200);
+};
 $('penOnly').onchange = e => { st.penOnly = e.target.checked; savePrefs(); updateToolbar(); };
 
 // ---------------- 元に戻す ----------------
@@ -704,12 +771,13 @@ function scheduleSave() {
   saveT = setTimeout(saveNow, 400);
 }
 async function saveNow() {
+  const dirty = saveT != null;
   clearTimeout(saveT); saveT = null;
   if (!st.doc) return;
   const { doc, ver, notes } = st; // 保存の途中で別の台本を開いても取り違えない
   for (const k of Object.keys(st.notes.pages)) if (!st.notes.pages[k].length) delete st.notes.pages[k];
   await db.putNotes(ver.vid, notes);
-  doc.updated = Date.now();
+  if (dirty) doc.updated = Date.now(); // 書き込んだときだけ（開いただけ・保存しただけでは変えない。同じ台本か見分けるのに使う）
   await db.putDoc(doc);
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && saveT) saveNow(); });
@@ -2101,7 +2169,7 @@ async function pickFrame(file, ratio) {
   let bad = false;
   v.onerror = () => { bad = true; st.closeDlg(false); };
   try {
-    const ok = await ask(`台本に出す場面で止めてください。\n「動画も入れる」を選ぶと、ネットがなくても台本の上で再生できます（${sizeText(file.size)} を使います）。`,
+    const ok = await ask(`台本に出す場面で止めてください。\n${st.copyMedia ? `「動画も入れる」を選ぶと、ネットがなくても台本の上で再生できます（${sizeText(file.size)} を使います）。` : '「動画も入れる」を選ぶと、台本の上で再生できます。コピーはしないので、元の動画は台本と同じフォルダに置いておいてください。'}`,
       [{ label: 'やめる', value: false }, { label: '場面の絵だけ', value: 'pic' }, { label: '動画も入れる', value: 'keep', primary: true }], { body: v });
     if (bad) throw new Error('この動画は開けませんでした。スクショを撮って、「静止画」のアイコンから入れてください。');
     if (!ok) return null;
@@ -2120,13 +2188,14 @@ async function addMediaUrl(id) {
   const m = await db.getMedia(id);
   if (m) mediaUrls.set(id, URL.createObjectURL(m.blob));
 }
+function dropMediaUrl(id) { const u = mediaUrls.get(id); if (u) { URL.revokeObjectURL(u); mediaUrls.delete(id); } }
 async function loadMediaUrls() {
   stopSound(); closePlayer();
   const ids = new Set(Object.values(st.notes.pages).flat().map(it => it.f).filter(Boolean));
   for (const [id, url] of mediaUrls) if (!ids.has(id) && !st.clip?.items.some(it => it.f === id)) { URL.revokeObjectURL(url); mediaUrls.delete(id); }
   for (const id of ids) await addMediaUrl(id);
 }
-// ファイルのコピーを iPad の中に保存する
+// ふつうはコピーせず、選んだファイルをそのまま使う（アプリを閉じると、次は選び直し）。メニューの設定で、アプリの中にコピーを残せる
 async function keepMedia(file, ft) {
   const id = db.uid();
   return await storeMedia([id], file) ? { f: id, ft, fn: file.name.slice(0, 200), fz: file.size } : null;
@@ -2134,12 +2203,17 @@ async function keepMedia(file, ft) {
 async function storeMedia(ids, file) {
   const type = mediaType(file), need = file.size * ids.length;
   if (!type) { say(`「${file.name}」は再生できない形式です。\n動画は MP4・MOV、音は MP3・M4A・WAV などを使ってください。`); return false; }
+  if (!st.copyMedia) {
+    for (const id of ids) { dropMediaUrl(id); db.holdMedia(id, file.slice(0, file.size, type), file.name); await addMediaUrl(id); }
+    return true;
+  }
   const { quota, usage } = await navigator.storage?.estimate?.().catch(() => ({})) || {};
   if (quota && need > quota - usage) { say(`空きが足りません（「${file.name}」は ${sizeText(file.size)}）。短く切るか、リンクにしてください。`); return false; }
   busy(`取り込んでいます…（${sizeText(file.size)}）`, 0.5);
   try {
     db.persist();
     for (const id of ids) {
+      dropMediaUrl(id);
       await db.putMedia(id, file.slice(0, file.size, type), file.name);
       await addMediaUrl(id);
     }
@@ -2159,26 +2233,30 @@ function matchMedia(list, file) {
   if (named.length) return new Set(named.map(m => m.fz)).size === 1 ? named : [];
   return list.filter(m => m.fz === file.size);
 }
-async function mediaDialog(msg, files) {
+// fresh: 古いコピーがあっても、選んだフォルダの中のものを使う（元の動画を差し替えたとき、新しいほうが出るように）
+async function mediaDialog(msg, files, fresh) {
   await saveNow();
   for (;;) {
-    const list = await usedMedia(st.doc.versions.map(v => v.vid)), lack = list.filter(m => !m.have);
+    const list = await usedMedia(st.doc.versions.map(v => v.vid));
+    if (files && fresh && !st.copyMedia) for (const m of list) { m.had = m.have; m.have = false; }
+    const lack = list.filter(m => !m.have);
     if (!list.length) { say('この台本には、取り込んだ動画や音はありません。'); return; }
-    if (files && !lack.length) { say('この台本の動画・音は、もう全部そろっています。'); return; }
+    if (files && !lack.length) { toast('動画・音は、もう全部そろっています', 1800); return; }
     let r = files && { files };
-    files = null;
+    const dir = fresh && !!files; // フォルダの中の関係ないファイルは、いちいち知らせない
+    files = null; fresh = false;
     if (!r) {
       const body = document.createElement('div'), rows = document.createElement('div');
       body.className = 'choices'; rows.className = 'media-list';
-      const pick = (label, only, cls) => {
+      const pick = (label, only, cls, folder) => {
         const l = document.createElement('label'), f = document.createElement('input');
-        l.className = cls; f.type = 'file'; f.hidden = true; f.multiple = !only;
+        l.className = cls; f.type = 'file'; f.hidden = true; f.multiple = !only; f.webkitdirectory = !!folder;
         if (only) f.accept = only.ft === 'a' ? 'audio/*' : 'video/*';
         l.append(label, f);
-        f.onchange = () => { if (f.files.length) st.closeDlg({ files: [...f.files], only }); };
+        f.onchange = () => { const got = visible(f.files); if (got.length) st.closeDlg({ files: got, only, folder }); };
         return l;
       };
-      body.append(pick('メディアの zip を選ぶ', null, 'btn primary'));
+      body.append(pick('フォルダを選ぶ', null, 'btn primary', true), pick('ファイルをまとめて選ぶ（zip も）', null, 'btn'));
       for (const m of lack) {
         const row = document.createElement('div'), name = document.createElement('span');
         name.textContent = `${m.ft === 'a' ? '♪' : '▶'} ${m.fn || '（名前なし）'}`;
@@ -2186,14 +2264,15 @@ async function mediaDialog(msg, files) {
         rows.append(row);
       }
       body.append(rows);
-      r = await ask(msg || `${lack.length} 個の動画・音が、この端末にありません。`, [{ label: 'あとで', value: null }], { body });
+      r = await ask(msg || `${lack.length} 個の動画・音が、まだ選ばれていません。`, [{ label: 'あとで', value: null }], { body });
       if (!r) return;
     }
     try {
       const { got, n, rest } = await linkMedia(lack, r.files, r.only);
       if (!got) return;
+      for (const m of lack) m.have ||= !!m.had; // フォルダになくても、前のコピーがあれば使える
       if (lack.every(m => m.have)) { toast('動画・音がそろいました', 1800); return; }
-      msg = `${n ? `${n} 個つながりました。` : 'つながるものがありませんでした。'}${rest.length ? `\n名前が合わなかったファイル：${rest.slice(0, 8).join('、')}${rest.length > 8 ? ' ほか' : ''}` : ''}\n残りは、下の「選ぶ」から1つずつ選んでください。`;
+      msg = `${n ? `${n} 個つながりました。` : 'つながるものがありませんでした。'}${rest.length && !dir && !r.folder ? `\n名前が合わなかったファイル：${rest.slice(0, 8).join('、')}${rest.length > 8 ? ' ほか' : ''}` : ''}\n残りは、下の「選ぶ」から1つずつ選んでください。`;
     } catch (err) { busy(false); console.error(err); say(err?.message || String(err)); return; }
   }
 }
@@ -2202,12 +2281,15 @@ const ZIP_LIST = 'media.json', base = name => name.split('/').pop();
 async function linkMedia(lack, files, only) {
   const all = [], rest = [];
   for (const file of files) {
-    if (!await isZip(file)) { all.push({ name: file.name, read: () => file }); continue; }
+    if (!await isZip(file)) { if (only || mediaType(file)) all.push({ name: file.name, read: () => file }); continue; }
     const inside = await readZip(file), list = inside.find(v => v.name === ZIP_LIST);
     let ids = {};
     if (list) try { ids = JSON.parse(await (await list.read()).text()); } catch (e) { /* 一覧が読めなければ、名前で合わせる */ }
     for (const v of inside) if (v !== list && mediaType({ name: v.name, type: '' })) all.push({ ...v, ids: Array.isArray(ids?.[v.name]) ? ids[v.name] : null });
   }
+  // 名前が合うものを先に（大きさだけ同じ別のファイルを、先につながないように）
+  const fits = v => (v.ids || lack.some(m => sameName(m.fn, base(v.name))) ? 0 : 1);
+  all.sort((a, b) => fits(a) - fits(b));
   let n = 0;
   for (const { name, read, ids } of all) {
     const need = lack.filter(m => !m.have);
@@ -2278,7 +2360,7 @@ function toggleSound(it) {
   if (playing === it.id) { stopSound(); return; }
   stopSound(); closeSoundEdit();
   const url = mediaUrls.get(it.f);
-  if (!url) { mediaDialog(`「${it.fn || '音'}」は、この端末にまだ入っていません。\nファイルを選ぶと再生できます。`); return; }
+  if (!url) { mediaDialog(`「${it.fn || '音'}」は、まだ選ばれていません。\n入っているフォルダかファイルを選ぶと再生できます。`); return; }
   inline?.v.pause();
   playing = it.id;
   sound.src = url;
@@ -2303,7 +2385,7 @@ function openRange(id, from) {
   const it = findItem(id)?.it, first = it, url = it && mediaUrls.get(it.f);
   if (!it) return;
   const film = it.ft !== 'a', what = film ? '動画' : '音', bad = film ? 'この動画は再生できませんでした。MP4（H.264）に変えて試してください。' : 'この音は再生できませんでした。MP3 か M4A に変えて試してください。';
-  if (!url) { mediaDialog(`「${it.fn || '音'}」は、この端末にまだ入っていません。\nファイルを選ぶと再生できます。`); return; }
+  if (!url) { mediaDialog(`「${it.fn || '音'}」は、まだ選ばれていません。\n入っているフォルダかファイルを選ぶと再生できます。`); return; }
   stopSound(); closeInline();
   const a = film ? document.createElement('video') : new Audio(), box = document.createElement('div'), now = document.createElement('b'), bar = document.createElement('input'), track = document.createElement('div');
   const mk = (text, fn, label) => { const b = document.createElement('button'); b.className = 'btn'; b.textContent = text; if (label) b.setAttribute('aria-label', label); b.onclick = fn; return b; };
@@ -2392,7 +2474,7 @@ async function dropSound(cx, cy, size) {
   f.accept = 'audio/*,.mp3,.m4a,.aac,.wav,.aif,.aiff,.flac,.caf';
   f.onchange = () => { if (f.files[0]) st.closeDlg(f.files[0]); };
   l.append('音のファイルを選ぶ', f); body.appendChild(l);
-  const file = await ask('ここに音を入れます。iPadの中や、iCloud Drive などのクラウドから選べます。', [{ label: 'やめる', value: null }], { body });
+  const file = await ask('ここに音を入れます。iPadの中や、iCloud Drive などのクラウドから選べます。' + (st.copyMedia ? '' : '\nコピーはしないので、元のファイルは台本と同じフォルダに置いておいてください。'), [{ label: 'やめる', value: null }], { body });
   if (!file) return;
   try {
     const m = await keepMedia(file, 'a');

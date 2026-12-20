@@ -20,7 +20,8 @@
 <section id="home" class="screen">
   <header class="bar">
     <h1>ks_note</h1>
-    <label class="btn primary">ファイルから読み込む<input id="openPdf" type="file" multiple hidden></label>
+    <label class="btn primary">フォルダから開く<input id="openDir" type="file" webkitdirectory multiple hidden></label>
+    <label class="btn">ファイルから読み込む<input id="openPdf" type="file" multiple hidden></label>
     <button id="newNote" class="btn">ノートを作る</button>
   </header>
   <main class="home-main">
@@ -93,6 +94,7 @@
     <button class="mi" id="mSaveAs">別名で保存…</button>
     <button class="mi" id="mZip">動画・静止画・音を zip で保存</button>
     <label class="mi">ファイルから読み込む…<input id="mOpen" type="file" multiple hidden></label>
+    <label class="mi">動画・音のフォルダを選ぶ…<input id="mFolder" type="file" webkitdirectory multiple hidden></label>
     <button class="mi" id="mExport">PDFで書き出す</button>
     <button class="mi" id="mSaveTo">保存先を決める…</button>
     <hr>
@@ -103,6 +105,7 @@
     <label class="mi">ファイルを入れる（PDF・画像）…<input id="addFile" type="file" hidden></label>
     <button class="mi" id="mVersions">版の履歴</button>
     <button class="mi" id="mImport">PDF内の書き込みを取り込む</button>
+    <label class="mi check"><input type="checkbox" id="copyMedia"> 動画・音をアプリの中にもコピーする</label>
     <label class="mi check"><input type="checkbox" id="penOnly" checked> 指では描かない（指はスクロール）</label>
     <button class="mi" id="mRename">名前を変える</button>
     <button class="mi" id="mShareApp">このアプリを人に教える…</button>
