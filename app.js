@@ -8,7 +8,7 @@ import { cleanShape } from './shapes.js';
 import { initPalette, recolorPalette } from './palette.js';
 import { openOverview, closeOverview } from './overview.js';
 import * as cue from './q.js';
-import { initCalc, floatWin } from './calc.js';
+import { initCalc, floatWin, quick } from './calc.js';
 import { initToc, moveToc } from './toc.js';
 import { LOOKS, paint } from './paper.js';
 import { printedPages, pageNames, plain, indexPage, findIn, urlsIn, looksUrl } from './find.js';
@@ -643,7 +643,7 @@ $('pageInd').onclick = async () => {
     b.className = 'calc-key' + (/\d/.test(k) ? '' : ' fn');
     b.textContent = k === '最初' && pageName(st.notes.order[0]).cover ? '表紙' : k;
     if (k === '⌫') b.setAttribute('aria-label', '1文字消す');
-    b.onclick = () => (k === '最初' ? st.closeDlg('first') : press(k));
+    if (k === '最初') b.onclick = () => st.closeDlg('first'); else quick(b, () => press(k));
     keys.appendChild(b);
   }
   press('');

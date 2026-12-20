@@ -73,8 +73,28 @@ function draw() {
   const { t, done } = state, r = t.length ? evaluate(t) : 0;
   $('calcExpr').textContent = done ? `${expr(t)} =` : t.length > 2 && !isOp(t.at(-1)) ? `= ${show(r)}` : ''; // 打っている間は、途中の答えを小さく出す
   const main = done ? show(r) : expr(t) || '0';
-  $('calcMain').textContent = main;
-  $('calcMain').style.fontSize = `${Math.max(15, Math.min(34, 400 / Math.max(1, main.length)))}px`;
+  // 窓の大きさは変えない。長くなったら字を小さくし、それでも入らなければ2行にする（もっと長ければ、終わりの方を見せる）
+  const out = $('calcMain'), s = document.createElement('span');
+  s.textContent = main;
+  out.classList.remove('two');
+  out.style.fontSize = '34px';
+  out.replaceChildren(s);
+  const size = Math.min(34, Math.floor(34 * out.clientWidth / Math.max(1, s.offsetWidth)));
+  out.classList.toggle('two', size < 18);
+  out.style.fontSize = `${size < 18 ? 17 : size}px`;
+}
+
+// 触れた瞬間に効くボタン。click は、続けて速く押すと iPad が2回目をダブルタップと見て落とすことがある
+export function quick(b, fn) {
+  b.addEventListener('pointerdown', e => {
+    if (e.button) return;
+    e.preventDefault();
+    b.classList.add('down');
+    fn();
+  });
+  for (const n of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(n, () => b.classList.remove('down'));
+  b.addEventListener('touchend', e => e.preventDefault()); // ダブルタップの拡大や、遅れて来る click を止める
+  b.addEventListener('click', e => { if (!e.detail) fn(); }); // キーボードや読み上げで押したとき
 }
 
 // 上の部分をつかんで動かせる小さな窓。left(): はじめに開く横の位置
@@ -113,10 +133,10 @@ export function initCalc(hooks) {
     b.className = 'calc-key' + (k === '=' ? ' eq' : isOp(k) ? ' op' : /[\d.]/.test(k) ? '' : ' fn');
     b.textContent = k;
     if (NAMES[k]) b.setAttribute('aria-label', NAMES[k]);
-    b.onclick = () => { state = press(state, k); draw(); };
+    quick(b, () => { state = press(state, k); draw(); });
     $('calcKeys').appendChild(b);
   }
-  $('calcBack').onclick = () => { state = press(state, '⌫'); draw(); };
+  quick($('calcBack'), () => { state = press(state, '⌫'); draw(); });
   // 数字の部分を台本へドラッグすると、答えが文字で入る。「=」を押す前でも、そこまでの答えになる
   const view = $('calcView');
   view.addEventListener('pointerdown', e => {

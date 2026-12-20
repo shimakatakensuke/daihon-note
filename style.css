@@ -343,16 +343,19 @@ iframe.clip { aspect-ratio: 16 / 9; border: 0; }
 .calc-head { display: flex; align-items: center; justify-content: space-between; cursor: grab; touch-action: none; font-size: 14px; }
 .calc-view { background: #11151b; border-radius: 10px; padding: 8px 12px; margin-bottom: 8px; text-align: right; font-variant-numeric: tabular-nums; cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
 .calc-head small { margin-left: 10px; font-size: 12px; color: var(--muted); }
-#calcExpr { min-height: 20px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-.calc-line { display: flex; align-items: center; gap: 6px; min-height: 48px; }
-.calc-line output { flex: 1; line-height: 1.2; overflow-wrap: anywhere; }
+#calcExpr { height: 20px; line-height: 20px; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; display: flex; justify-content: flex-end; }
+.calc-line { display: flex; align-items: center; gap: 6px; height: 48px; }
+.calc-line output { flex: 1; min-width: 0; height: 48px; line-height: 1.2; overflow: hidden; white-space: nowrap; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; }
+.calc-line output span { flex: none; }
+.calc-line output.two { white-space: normal; justify-content: flex-end; line-height: 24px; }
+.calc-line output.two span { max-width: 100%; overflow-wrap: anywhere; }
 #calcBack { flex: none; width: 40px; height: 44px; border: 0; background: none; color: var(--muted); font-size: 20px; cursor: pointer; }
 .calc-keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .calc-key { height: 52px; border: 0; border-radius: 10px; background: #323a48; color: var(--ink); font-size: 22px; cursor: pointer; touch-action: manipulation; }
 .calc-key.fn { background: #4a5364; }
 .calc-key.op { background: #23509c; }
 .calc-key.eq { background: var(--accent); font-weight: 700; }
-.calc-key:active { filter: brightness(1.35); }
+.calc-key.down, .calc-key:active { filter: brightness(1.35); }
 .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .choices .seg .btn { justify-content: center; text-align: center; padding: 0 6px; }
 .seg .btn.on { background: var(--accent); color: #fff; }
