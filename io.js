@@ -337,6 +337,15 @@ export async function blankPdf(w, h, paper = 'plain') {
   return toBuffer(await d.save());
 }
 
+// 画像（JPEG の data URL）1枚を、そのまま1ページにした PDF を作る。大きさは 幅 mw・高さ mh に収まるところまで。r は 高さ÷幅
+export async function imagePdf(src, r, mw, mh) {
+  const L = await pdflib();
+  const d = await L.PDFDocument.create();
+  const w = Math.min(mw, mh / r), h = w * r;
+  d.addPage([w, h]).drawImage(await d.embedJpg(dataUrlBytes(src)), { x: 0, y: 0, width: w, height: h });
+  return toBuffer(await d.save());
+}
+
 // 1ページを取り除いた PDF を作る（中身もファイルに残さない）
 export async function removePage(buf, idx) {
   const L = await pdflib();

@@ -1,7 +1,7 @@
 import * as db from './db.js';
 import { openPdf, renderPage } from './lib.js';
 import * as ink from './ink.js';
-import { readPageAnnots, countAnnots, exportPdf, appendPages, removePage, blankPdf } from './io.js';
+import { readPageAnnots, countAnnots, exportPdf, appendPages, removePage, blankPdf, imagePdf } from './io.js';
 import * as mig from './migrate.js';
 import { isBundle, packDoc, unpackDoc, usedMedia, linkLocal, peekDoc } from './bundle.js';
 import { cleanShape } from './shapes.js';
@@ -413,8 +413,7 @@ function nameAll() {
 function applyOrder() {
   for (const i of st.notes.order) st.inner.appendChild(st.pageEls[i]);
   nameAll();
-  const add = st.inner.querySelector('.add-page');
-  if (add) st.inner.appendChild(add); // いつも最後に置く
+  st.inner.append(...st.inner.querySelectorAll('.add-page'));
 }
 
 function baseWidth() {
@@ -434,7 +433,11 @@ function buildPages() {
     add.className = 'add-page';
     add.textContent = '＋ ページを足す';
     add.onclick = () => { const last = st.notes.order.at(-1), s = st.sizes[last]; addBlank([s.w, s.h], st.doc.paper, last); };
-    inner.appendChild(add);
+    const imp = document.createElement('button');
+    imp.className = 'add-page imp';
+    imp.textContent = '＋ 画像・PDFをページとして足す';
+    imp.onclick = () => { addTo = st.notes.order.at(-1); $('addFile').click(); };
+    inner.append(add, imp);
   }
   st.pageEls = st.sizes.map((s, i) => {
     const p = document.createElement('div');
@@ -1748,16 +1751,17 @@ $('rvApply').onclick = async () => {
 
 // ---------------- 写真・ファイルを入れる ----------------
 // 大きな写真は縮めてから貼る（保存できる量と動作の軽さのため）
-async function imageSrc(file) {
+// page: 1ページにするとき。字が読めるように細かく残し、すきまは白にする
+async function imageSrc(file, page) {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise((res, rej) => { const m = new Image(); m.onload = () => res(m); m.onerror = () => rej(new Error('この画像は開けませんでした。JPEG か PNG を使ってください。')); m.src = url; });
-    const iw = img.naturalWidth || 800, ih = img.naturalHeight || 600, k = Math.min(1, 1800 / Math.max(iw, ih));
+    const iw = img.naturalWidth || 800, ih = img.naturalHeight || 600, k = Math.min(1, (page ? 2800 : 1800) / Math.max(iw, ih));
     const c = document.createElement('canvas');
     c.width = Math.max(1, Math.round(iw * k)); c.height = Math.max(1, Math.round(ih * k));
     const x = c.getContext('2d');
     x.drawImage(img, 0, 0, c.width, c.height);
-    let src = /png|svg|gif|webp/.test(file.type) ? c.toDataURL('image/png') : ''; // 透明を残す
+    let src = !page && /png|svg|gif|webp/.test(file.type) ? c.toDataURL('image/png') : ''; // 透明を残す
     if (!src || src.length > 2e6) {
       x.globalCompositeOperation = 'destination-over'; x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
       src = c.toDataURL('image/jpeg', 0.85);
@@ -1776,17 +1780,57 @@ async function placeImage(file) {
   st.tool = 'select';
   addItems(i, [{ t: 'i', id: db.uid(), x: Math.max(0, Math.min(s.w - w, cx - w / 2)), y: Math.max(0, Math.min(s.h - h, cy - h / 2)), w, h, src, ph: 1 }]);
 }
-async function insertPdf(file) {
-  const at = currentPage();
-  busy('ファイルを読み込んでいます…', 0);
-  const add = await file.arrayBuffer(), pdf = await openPdf(add), n = pdf.numPages;
-  busy(false);
-  const ok = await ask(`「${file.name}」の ${n} ページを、今のページ（${pLabel(at)}）の後ろに入れます。\n順番は「ページ一覧」で変えられます。`, [{ label: 'やめる', value: false }, { label: '入れる', value: true, primary: true }]);
-  if (!ok) { pdf.destroy(); return; }
-  busy('ページを入れています…', 0);
-  const added = await importNotes(pdf, p => busy(null, p * 0.6));
-  pdf.destroy();
-  await insertPages(add, n, added, at);
+// 選んだ画像と PDF を、選んだ順に新しいページとして足す。from: どのページの後ろか（null なら今のページ）、list: ページ一覧から
+const isPdf = f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name), isPic = f => f.type.startsWith('image/') || /\.(jpe?g|png|gif|webp|heic|heif)$/i.test(f.name);
+async function addPages(files, from, list) {
+  $('menu').hidden = true;
+  if (!files.length || adding) return;
+  adding = true;
+  closeTextEdit();
+  const bad = [];
+  try {
+    busy('ファイルを読み込んでいます…', 0);
+    let buf = null, n = 0;
+    // 今の台本より幅の広いページを足すと、ほかのページが縮んで見えるので、幅は合わせる
+    const boxW = Math.max(...st.sizes.map(s => s.w)), boxH = Math.max(boxW, ...st.sizes.map(s => s.h)), added = {};
+    for (const [k, f] of files.entries()) {
+      busy(null, k / files.length * 0.7);
+      try {
+        if (await isBundle(f)) { bad.push(`${f.name}：保存した台本です。「ファイルから読み込む」で開いてください`); continue; }
+        if (!isPdf(f) && !isPic(f)) { bad.push(`${f.name}：PDF と画像だけ入れられます。Word などは PDF に書き出してください`); continue; }
+        let one, pages = 1, ink = {};
+        if (isPdf(f)) {
+          one = await f.arrayBuffer();
+          const pdf = await openPdf(one);
+          pages = pdf.numPages;
+          ink = await importNotes(pdf, () => { /* 進み具合はファイルごとに出す */ });
+          pdf.destroy();
+        } else { const { src, r } = await imageSrc(f, true); one = await imagePdf(src, r, boxW, boxH); }
+        buf = buf ? await appendPages(buf, one, Array.from({ length: pages }, (_, v) => v), false) : one;
+        for (const v in ink) added[n + +v] = ink[v];
+        n += pages;
+      } catch (err) { console.error(err); bad.push(`${f.name}：開けませんでした`); }
+    }
+    busy(false);
+    if (n) {
+      const last = st.notes.order.at(-1);
+      let at = from ?? currentPage();
+      if (at !== last) at = await ask(`${n}ページを足します。どこに入れますか？\n順番は「ページ一覧」であとから変えられます。`, [{ label: 'やめる', value: null }, { label: 'いちばん後ろ', value: last }, { label: `${list ? '選んでいる' : '今の'}ページ（${pLabel(at)}）の後ろ`, value: at, primary: true }]);
+      if (at != null) {
+        busy('ページを足しています…', 0.8);
+        const base = st.sizes.length;
+        await insertPages(buf, n, added, at);
+        if (list) { ovFrom = base; showOverview(base); }
+        toast(`${n}ページ足しました`, 1600);
+      }
+    }
+    if (bad.length) say('入れられなかったファイルがあります。\n' + bad.join('\n'));
+  } catch (err) {
+    busy(false);
+    console.error(err);
+    say('ページを足せませんでした。\n' + (err?.message || err));
+  }
+  adding = false;
 }
 // PDF の n ページを、at ページの後ろに入れる
 async function insertPages(add, n, added, at) {
@@ -1829,22 +1873,25 @@ $('mBlank').onclick = async () => {
   if (st.doc.kind === 'note') st.doc.paper = pick.paper; // 次に「＋ ページを足す」を押したときも同じ紙にする
   await addBlank(pick.size, pick.paper, at);
 };
-async function addFile(f) {
+$('addPhoto').onchange = async e => {
+  const f = e.target.files[0];
+  e.target.value = '';
   $('menu').hidden = true;
   if (!f) return;
   closeTextEdit();
   try {
-    if (await isBundle(f)) say('これは保存した台本です。メニューの「ファイルから読み込む」で開いてください。');
-    else if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) await insertPdf(f);
-    else if (f.type.startsWith('image/') || /\.(jpe?g|png|gif|webp|heic|heif)$/i.test(f.name)) await placeImage(f);
-    else say('入れられるのは PDF と画像です。\nWord・Excel・PowerPoint などは、PDF に書き出してから入れてください。');
+    if (isPic(f)) await placeImage(f);
+    else say('貼れるのは画像です。PDF は「画像・PDFをページとして足す」から入れてください。');
   } catch (err) {
     busy(false);
     console.error(err);
-    say('ファイルを入れられませんでした。\n' + (err?.message || err));
+    say('写真を貼れませんでした。\n' + (err?.message || err));
   }
-}
-for (const id of ['addPhoto', 'addFile']) $(id).onchange = e => { const f = e.target.files[0]; e.target.value = ''; addFile(f); };
+};
+let addTo = null; // ノートのいちばん下のボタンから選んだとき、足す場所
+$('addFile').onclick = e => { if (e.isTrusted) addTo = null; };
+$('addFile').onchange = e => { const fs = [...e.target.files], at = addTo; e.target.value = ''; addTo = null; addPages(fs, at); };
+$('ovAdd').onchange = e => { const fs = [...e.target.files]; e.target.value = ''; addPages(fs, ovFrom, true); };
 
 // ---------------- ページ一覧 ----------------
 function showOverview(current = currentPage()) {

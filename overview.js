@@ -55,7 +55,7 @@ export function openOverview(o) {
   function press(e, cell) {
     if (e.button || grid.dataset.drag) return;
     const x0 = e.clientX, y0 = e.clientY, touch = e.pointerType === 'touch', before = read();
-    let last = e, ghost = null, scrollT = null, stylus = e.pointerType === 'pen';
+    let last = e, ghost = null, bar = null, to = null, scrollT = null, stylus = e.pointerType === 'pen';
     let timer = touch ? setTimeout(grab, 300) : null;
 
     function grab() {
@@ -64,7 +64,10 @@ export function openOverview(o) {
       ghost = cell.cloneNode(true);
       ghost.classList.add('ov-ghost');
       ghost.style.width = `${cell.offsetWidth}px`;
-      document.body.appendChild(ghost);
+      bar = document.createElement('div');
+      bar.className = 'ov-bar';
+      bar.appendChild(document.createElement('span'));
+      document.body.append(ghost, bar);
       cell.classList.add('held');
       place();
       // 端に近づけたら自動で送る
@@ -75,10 +78,27 @@ export function openOverview(o) {
     }
     function place() {
       ghost.style.left = `${last.clientX}px`; ghost.style.top = `${last.clientY}px`;
-      const over = document.elementFromPoint(last.clientX, last.clientY)?.closest('.ov-cell');
-      if (!over || over === cell) return;
-      const all = [...grid.children];
-      if (all.indexOf(over) > all.indexOf(cell)) over.after(cell); else over.before(cell);
+      // ページは動かさず、入る「間」を広げて線と言葉で示す。位置は、広げる前の並びで計る
+      const g = grid.getBoundingClientRect(), all = [...grid.children], me = all.indexOf(cell);
+      const x = last.clientX - g.left + grid.offsetLeft, y = last.clientY - g.top + grid.offsetTop + grid.scrollTop;
+      const offY = c => Math.max(c.offsetTop - y, y - c.offsetTop - c.offsetHeight, 0);
+      const row = all.reduce((a, c) => (offY(c) < offY(a) ? c : a)).offsetTop;
+      const line = all.filter(c => c.offsetTop === row);
+      const near = line.reduce((a, c) => (Math.abs(c.offsetLeft + c.offsetWidth / 2 - x) < Math.abs(a.offsetLeft + a.offsetWidth / 2 - x) ? c : a));
+      const right = x > near.offsetLeft + near.offsetWidth / 2, k = all.indexOf(near) + right;
+      to = k === me || k === me + 1 ? null : k; // 元の場所の両どなりは、動かさないのと同じ
+      const a = all[k - 1], b = all[k];
+      for (const c of all) { c.classList.toggle('gap-l', to != null && c === a && c.offsetTop === row); c.classList.toggle('gap-r', to != null && c === b && c.offsetTop === row); }
+      bar.hidden = to == null;
+      if (to == null) return;
+      const bx = right ? near.offsetLeft + near.offsetWidth + 8 : near.offsetLeft - 8, top = g.top + row - grid.offsetTop - grid.scrollTop, h = Math.max(...line.map(c => c.offsetHeight));
+      const y0 = Math.max(g.top + 30, top), y1 = Math.min(g.bottom, top + h);
+      bar.style.cssText = `left:${g.left + bx - grid.offsetLeft}px;top:${y0}px;height:${Math.max(0, y1 - y0)}px`;
+      const order = read(), name = c => o.label(+c.dataset.i, order), t = bar.firstChild;
+      t.textContent = !a ? 'いちばん前へ' : !b ? 'いちばん後ろへ' : `${name(a)} と ${name(b)} の間へ`;
+      t.style.translate = '-50%';
+      const r = t.getBoundingClientRect(), d = Math.max(g.left + 6 - r.left, 0) + Math.min(g.right - 6 - r.right, 0);
+      if (d) t.style.translate = `calc(-50% + ${d}px)`;
     }
     const move = ev => {
       if (ev.pointerId !== e.pointerId) return;
@@ -96,10 +116,15 @@ export function openOverview(o) {
       window.removeEventListener('pointercancel', up);
       grid.removeEventListener('touchmove', hold);
       if (!ghost) { if (!cancel) o.onOpen(+cell.dataset.i); return; }
-      ghost.remove(); ghost = null;
+      ghost.remove(); ghost = null; bar.remove();
+      for (const c of grid.children) c.classList.remove('gap-l', 'gap-r', 'landed');
       delete grid.dataset.drag;
       cell.classList.remove('held');
-      if (cancel) for (const i of before) grid.appendChild(cells.get(i));
+      if (!cancel && to != null) {
+        const b = grid.children[to];
+        if (b) b.before(cell); else grid.appendChild(cell);
+        cell.classList.add('landed'); // どこに入ったかを少しのあいだ光らせる
+      }
       const now = read();
       if (now.some((v, k) => v !== before[k])) { hist.push(before); o.onOrder(now); }
       number();

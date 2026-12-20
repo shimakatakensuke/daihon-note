@@ -102,8 +102,8 @@
     <label class="mi">新しい稿へ移す…<input id="newVersion" type="file" accept="application/pdf" hidden></label>
     <button class="mi" id="mQlist">Qリスト</button>
     <button class="mi" id="mBlank">ノートのページを足す…</button>
-    <label class="mi">写真を入れる…<input id="addPhoto" type="file" accept="image/*" hidden></label>
-    <label class="mi">ファイルを入れる（PDF・画像）…<input id="addFile" type="file" hidden></label>
+    <label class="mi">画像・PDFをページとして足す…<input id="addFile" type="file" multiple hidden></label>
+    <label class="mi">今のページに写真を貼る…<input id="addPhoto" type="file" accept="image/*" hidden></label>
     <button class="mi" id="mVersions">版の履歴</button>
     <button class="mi" id="mImport">PDF内の書き込みを取り込む</button>
     <label class="mi check"><input type="checkbox" id="copyMedia"> 動画・音をアプリの中にもコピーする</label>
@@ -131,6 +131,7 @@
     <h1>ページ一覧</h1>
     <span class="ov-hint">ドラッグで入れ替え（指は長押ししてから）・タップでそのページへ</span>
     <div class="spacer"></div>
+    <label class="btn">＋ 画像・PDF<input id="ovAdd" type="file" multiple hidden></label>
     <button id="ovUndo" class="btn">元に戻す</button>
     <button id="ovClose" class="btn primary">閉じる</button>
   </header>
