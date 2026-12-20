@@ -97,22 +97,56 @@ function savePrefs() {
   try { localStorage.setItem('daihon-prefs', JSON.stringify({ tool: st.tool, cols: st.cols, hues: st.hues, ws: st.ws, wis: st.wis, penOnly: st.penOnly, palOpen: st.palOpen, copyMedia: st.copyMedia, saveTo: st.saveTo, paperCol: st.paperCol })); } catch (e) { /* 使えない環境 */ }
 }
 
+// ---- ファイルに保存していない書き込み ----
+// doc.filed: 最後にファイルへ保存したときの updated、filedAt: その時刻、dirtyAt: そのあと最初に書いた時刻
+// 開いただけのもの（updated が created のまま）は、元のファイルがあるので、未保存とは見なさない
+const unfiled = d => d.updated !== d.created && d.updated !== d.filed;
+const NAG = 30 * 60e3; // 保存していないことを知らせる間隔
+let nagAt = 0;
+function touched(doc) {
+  doc.updated = Date.now();
+  doc.dirtyAt ||= doc.updated;
+}
+async function markFiled(doc, stamp) {
+  const d = st.doc?.id === doc.id ? st.doc : doc; // 保存の画面を出している間に書いた分は、未保存のまま残る
+  d.filed = stamp; d.filedAt = Date.now(); delete d.dirtyAt;
+  await db.putDoc(d);
+  showUnfiled();
+}
+function showUnfiled() {
+  const on = !!st.doc && unfiled(st.doc), b = $('saveBtn'), t = on ? '保存する（ファイルに未保存の書き込みがあります）' : '保存する';
+  b.classList.toggle('unfiled', on); b.title = t; b.setAttribute('aria-label', t);
+  if (!on || !st.doc.dirtyAt || $('viewer').hidden || Date.now() - Math.max(st.doc.dirtyAt, nagAt) < NAG) return;
+  nagAt = Date.now();
+  toast('しばらくファイルに保存していません。区切りのよいところで保存ボタンを押してください', 4000);
+}
+
 // ---------------- ホーム ----------------
 async function renderHome() {
   show('home');
   const docs = await db.listDocs();
   $('empty').hidden = docs.length > 0;
+  const lack = docs.filter(unfiled).length;
+  $('unfiled').hidden = !lack;
+  $('unfiled').textContent = `ファイルに保存していない書き込みが、${lack}つの台本・ノートにあります。iPadでは、ホーム画面のアイコンを消すと、アプリの中の台本も消えることがあります。`;
   const ul = $('docList');
   ul.textContent = '';
   for (const d of docs) {
     const li = document.createElement('li');
     li.className = 'doc-card';
     const v = d.versions.find(x => x.vid === d.current);
-    li.innerHTML = `<div class="thumb"></div><div class="meta"><div class="name"></div><div class="sub"></div></div>
-      <div class="acts"><button class="btn" data-a="open">開く</button><button class="btn" data-a="rename">名前</button><div class="spacer"></div><button class="btn" data-a="del">削除</button></div>`;
+    li.innerHTML = `<div class="thumb"></div><div class="meta"><div class="name"></div><div class="sub"></div><div class="filed"></div></div>
+      <div class="acts"><button class="btn" data-a="open">開く</button><button class="btn" data-a="rename">名前</button><button class="btn" data-a="save" hidden>保存</button><div class="spacer"></div><button class="btn" data-a="del">削除</button></div>`;
     if (d.thumb) li.querySelector('.thumb').style.backgroundImage = `url(${d.thumb})`;
     li.querySelector('.name').textContent = d.name;
     li.querySelector('.sub').textContent = d.kind === 'note' ? `ノート・${v?.pages || 1}ページ・${fmtDate(d.updated)}` : `${v?.label || ''}・${d.versions.length}版・${fmtDate(d.updated)}`;
+    if (unfiled(d)) {
+      li.querySelector('.filed').textContent = d.filedAt ? `未保存の書き込みあり（前の保存 ${fmtDate(d.filedAt)}）` : 'ファイルに未保存';
+      li.querySelector('.filed').classList.add('lack');
+      const b = li.querySelector('[data-a=save]');
+      b.hidden = false;
+      b.onclick = async () => { await saveFile(d.name, null, d); renderHome(); };
+    } else if (d.filedAt) li.querySelector('.filed').textContent = `ファイルに保存済み ${fmtDate(d.filedAt)}`;
     li.querySelector('.thumb').onclick = () => openListed(d.id);
     li.querySelector('[data-a=open]').onclick = () => openListed(d.id);
     li.querySelector('[data-a=rename]').onclick = async () => {
@@ -121,7 +155,7 @@ async function renderHome() {
     };
     li.querySelector('[data-a=del]').onclick = async () => {
       const own = new Set((await usedMedia(d.versions.map(x => x.vid))).map(m => m.f)), ids = (await db.listMedia()).map(m => m.id).filter(id => own.has(id)), has = ids.length > 0;
-      const ok = await ask(`「${d.name}」を削除します。書き込みも全部消え、元に戻せません。${has ? '\n\nアプリの中にコピーした動画・音は、残しておくと、保存したファイルを開いたときに自動でつながります。' : ''}`, [{ label: 'やめる', value: null }, ...(has ? [{ label: '動画・音も消す', value: 'all' }] : []), { label: has ? '台本だけ消す' : '削除する', value: 'doc', primary: true }]);
+      const ok = await ask(`「${d.name}」を削除します。書き込みも全部消え、元に戻せません。${unfiled(d) ? '\n\nファイルに保存していない書き込みがあります。' : ''}${has ? '\n\nアプリの中にコピーした動画・音は、残しておくと、保存したファイルを開いたときに自動でつながります。' : ''}`, [{ label: 'やめる', value: null }, ...(has ? [{ label: '動画・音も消す', value: 'all' }] : []), { label: has ? '台本だけ消す' : '削除する', value: 'doc', primary: true }]);
       if (ok) { await (ok === 'all' ? db.unkeepMedia(ids) : db.keepMedia(ids)); await db.deleteDoc(d); st.clip = null; await db.cleanMedia(0).catch(console.error); renderHome(); }
     };
     ul.appendChild(li);
@@ -389,6 +423,7 @@ async function openDoc(id, vid, focus) {
     buildPages();
     updateToolbar();
     updateUndo();
+    showUnfiled();
     if (focus != null) scrollToPage(focus);
     setTimeout(() => { if (st.pdf === pdf) loadTexts().catch(console.error); }, 400); // 最初のページを先に出す
   } catch (err) {
@@ -850,8 +885,9 @@ async function saveNow() {
   const { doc, ver, notes } = st; // 保存の途中で別の台本を開いても取り違えない
   for (const k of Object.keys(st.notes.pages)) if (!st.notes.pages[k].length) delete st.notes.pages[k];
   await db.putNotes(ver.vid, notes);
-  if (dirty) doc.updated = Date.now(); // 書き込んだときだけ（開いただけ・保存しただけでは変えない。同じ台本か見分けるのに使う）
+  if (dirty) touched(doc); // 書き込んだときだけ（開いただけ・保存しただけでは変えない。同じ台本か見分けるのに使う）
   await db.putDoc(doc);
+  if (st.doc === doc) showUnfiled();
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && saveT) saveNow(); });
 window.addEventListener('pagehide', () => { if (saveT) saveNow(); });
@@ -1442,8 +1478,8 @@ $('mSaveTo').onclick = async () => { $('menu').hidden = true; if (await chooseSa
 
 const safeName = v => v.replace(/[\\/:*?"<>|]/g, '_');
 let saving = false;
-// title: ファイルの名前（中の台本の名前も同じになる）、vids: 入れる版
-async function saveFile(title, vids) {
+// title: ファイルの名前（中の台本の名前も同じになる）、vids: 入れる版、doc: 一覧から保存するときの台本
+async function saveFile(title, vids, doc = st.doc) {
   if (saving) return;
   saving = true;
   try {
@@ -1455,22 +1491,25 @@ async function saveFile(title, vids) {
       dir = await db.getSaveDir();
       if (!dir || await dir.requestPermission({ mode: 'readwrite' }) !== 'granted') { say('保存先のフォルダを使えませんでした。メニューの「保存先を決める」で選び直してください。'); return; }
       // この台本から保存したものでない同じ名前のファイルは、だまって上書きしない
-      if (st.doc.savedAs !== name && await dir.getFileHandle(name).then(() => true, () => false)
+      if (doc.savedAs !== name && await dir.getFileHandle(name).then(() => true, () => false)
         && !await ask(`「${dir.name}」に「${name}」がもうあります。上書きしますか？\n前の中身は元に戻せません。`, [{ label: 'やめる', value: false }, { label: '上書きする', value: true, primary: true }])) return;
     }
     busy('保存しています…', 0.5);
     await saveNow();
-    const file = new File([await packDoc(st.doc, vids || st.doc.versions.map(v => v.vid), title)], name, { type: 'application/octet-stream' });
+    const stamp = doc.updated;
+    const file = new File([await packDoc(doc, vids || doc.versions.map(v => v.vid), title)], name, { type: 'application/octet-stream' });
+    let done = true;
     if (dir) {
       const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
       await w.write(file); await w.close();
-      if (title === st.doc.name) { st.doc.savedAs = name; await db.putDoc(st.doc); }
+      if (title === doc.name) doc.savedAs = name; // この下の markFiled で保存する
       busy(false);
       toast(`「${dir.name}」に保存しました`);
     } else if (st.saveTo === 'share' && navigator.canShare?.({ files: [file] })) {
       busy(false);
-      try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== 'AbortError') await offerFile(file); } // 時間がかかると、もう一度押さないと開けないことがある
+      try { await navigator.share({ files: [file] }); } catch (e) { done = e.name !== 'AbortError' && await offerFile(file); } // 時間がかかると、もう一度押さないと開けないことがある
     } else { busy(false); downloadFile(file); toast('ダウンロードしました'); }
+    if (done && (!vids || doc.versions.every(v => vids.includes(v.vid)))) await markFiled(doc, stamp); // 前の版を入れなかったときは、保存済みにしない
   } catch (err) {
     busy(false);
     console.error(err);
@@ -1509,7 +1548,7 @@ $('mShareApp').onclick = async () => {
   }
 };
 
-// できたファイルを共有シートかダウンロードで渡す
+// できたファイルを共有シートかダウンロードで渡す → 渡せたか
 // 題名や文は渡さない。iPad は、それを「テキスト」という別のファイルにして保存してしまう
 async function offerFile(...files) {
   const canShare = navigator.canShare?.({ files });
@@ -1519,8 +1558,9 @@ async function offerFile(...files) {
     { label: 'ダウンロード', value: 'dl', primary: !canShare },
   ]);
   if (v === 'share') {
-    try { await navigator.share({ files }); } catch (e) { if (e.name !== 'AbortError') files.forEach(downloadFile); }
+    try { await navigator.share({ files }); } catch (e) { if (e.name === 'AbortError') return false; files.forEach(downloadFile); }
   } else if (v === 'dl') files.forEach(downloadFile);
+  return !!v;
 }
 function downloadFile(file) {
   const url = URL.createObjectURL(file);
@@ -1783,7 +1823,7 @@ $('rvApply').onclick = async () => {
     await db.putNotes(vid, { pages, extra, warn, ins, order, toc: moved.toc });
     st.doc.versions.push({ vid, label: rv.name, date: now, pages: nPages, hide: false, from: st.ver.vid });
     st.doc.current = vid;
-    st.doc.updated = now;
+    touched(st.doc);
     await db.putDoc(st.doc);
     const nWarn = Object.values(warn).reduce((a, b) => a + b.length, 0);
     rv.io?.disconnect(); rv.newPdf.destroy(); rv = null;
@@ -1891,6 +1931,7 @@ async function insertPages(add, n, added, at) {
   notes.order.splice(posOf(at) + 1, 0, ...idxs.map(k => base + k));
   await db.putPdfNotes(st.ver.vid, buf, notes);
   st.ver.pages = base + n;
+  touched(st.doc);
   await db.putDoc(st.doc);
   await openDoc(st.doc.id, null, base);
   // 前からあるページの番号は変わらないので、「元に戻す」は続けて使える
@@ -1984,6 +2025,7 @@ function showOverview(current = currentPage()) {
         const near = n.order[Math.max(0, posOf(i) - 1)];
         await db.putPdfNotes(st.ver.vid, buf, { ...n, pages: keys(n.pages), warn: keys(n.warn), extra: shift(n.extra), ins: shift(n.ins), order: shift(n.order), toc: (n.toc || []).filter(e => e.i !== i).map(e => ({ ...e, i: e.i > i ? e.i - 1 : e.i })) });
         st.ver.pages--;
+        touched(st.doc);
         await db.putDoc(st.doc);
         await openDoc(st.doc.id);
         showOverview(near === i ? st.notes.order[0] : near > i ? near - 1 : near);

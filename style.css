@@ -465,3 +465,10 @@ svg.ink .find-box.on { fill: #ff8a00; fill-opacity: .55; stroke: #e0262b; stroke
 .paper-black .doc-card .thumb, .paper-black .q-ink, .paper-black .rv-thumb { filter: brightness(.6); }
 .paper-cream .ov-thumb { background: #f6edd8; }
 .paper-black .ov-thumb { background: #121212; }
+
+/* ファイルに保存していない書き込みの印 */
+#saveBtn { position: relative; }
+#saveBtn.unfiled::after { content: ""; position: absolute; right: 3px; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 2px var(--bar); }
+.doc-card .filed { color: var(--muted); font-size: 13px; }
+.doc-card .filed.lack { color: #ffc46b; }
+.unfiled-note { margin: 0 0 16px; padding: 10px 14px; border-left: 4px solid var(--warn); border-radius: 6px; background: var(--bar2); font-size: 14px; }
