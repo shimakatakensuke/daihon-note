@@ -55,14 +55,14 @@ export const putNotes = (vid, notes) => tx('notes', 'readwrite', s => { s.put(no
 export async function deleteDoc(doc) {
   for (const v of doc.versions) {
     await tx('pdfs', 'readwrite', s => { s.delete(v.vid); });
-    await tx('notes', 'readwrite', s => { s.delete(v.vid); });
+    await tx('notes', 'readwrite', s => { s.delete(v.vid); s.delete(READ + v.vid); });
   }
   await tx('docs', 'readwrite', s => { s.delete(doc.id); });
 }
 
 export async function deleteVersion(doc, vid) {
   await tx('pdfs', 'readwrite', s => { s.delete(vid); });
-  await tx('notes', 'readwrite', s => { s.delete(vid); });
+  await tx('notes', 'readwrite', s => { s.delete(vid); s.delete(READ + vid); });
   doc.versions = doc.versions.filter(v => v.vid !== vid);
   await putDoc(doc);
 }
@@ -92,6 +92,11 @@ export const getSaveDir = () => tx('notes', 'readonly', s => req(s.get(SAVEDIR))
 export const putSaveDir = h => tx('notes', 'readwrite', s => { s.put(h, SAVEDIR); });
 export const getWords = async () => (await tx('notes', 'readonly', s => req(s.get(WORDS)))) || [];
 export const putWords = list => tx('notes', 'readwrite', s => { s.put(list, WORDS); });
+
+// 絵から読んだ、ページの文字（検索用）。{ ページの目印: [{ s, x, y, w, h }] }
+const READ = '__read:';
+export const getRead = async vid => (await tx('notes', 'readonly', s => req(s.get(READ + vid))))?.read;
+export const putRead = (vid, read) => tx('notes', 'readwrite', s => { s.put({ read }, READ + vid); });
 
 // 動画と音（PDF と同じ場所に、名前を分けて入れる）。{ blob, name, at }
 const MEDIA = 'media:';

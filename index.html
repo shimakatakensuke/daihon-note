@@ -78,8 +78,9 @@
       <button id="redo" class="btn icon big" title="やり直す" aria-label="やり直す"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 4.5l5 5-5 5"/><path d="M20 9.5H9.5a5.5 5.5 0 0 0 0 11H15"/></svg></button>
     </div>
     <div class="group">
+      <button id="findBtn" class="btn icon" title="言葉を探す" aria-label="言葉を探す"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></button>
       <button id="ovBtn" class="btn icon" title="ページ一覧" aria-label="ページ一覧"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1"/></svg></button>
-      <button id="pageInd" class="btn page-ind" title="ページを選んで移動" aria-label="ページを選んで移動">1/1</button>
+      <button id="pageInd" class="btn page-ind" title="ページ番号で移動" aria-label="ページ番号で移動">1/1</button>
     </div>
     </div>
     <div class="edge">
@@ -181,6 +182,15 @@
 </aside>
 
 <div id="toast" class="toast" role="status" hidden></div>
+
+<!-- 言葉の検索 -->
+<aside id="find" class="calc find" aria-label="言葉の検索" hidden>
+  <div id="findHead" class="calc-head"><span>言葉を探す</span><button id="findClose" class="btn icon" aria-label="検索を閉じる">×</button></div>
+  <div class="find-form"><input id="findInput" type="text" enterkeyhint="search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" placeholder="言葉" aria-label="探す言葉"><button id="findPrev" class="btn icon" aria-label="前へ">‹</button><button id="findNext" class="btn icon" aria-label="次へ">›</button></div>
+  <p id="findInfo" class="find-info" role="status"></p>
+  <div id="findList" class="find-list"></div>
+  <div id="findNote" class="find-note"></div>
+</aside>
 
 <!-- カレンダー -->
 <aside id="cal" class="calc" aria-label="カレンダー" hidden>

@@ -123,7 +123,8 @@ export function card(title, sub, ratio) {
 }
 
 // 音の札。左の丸に再生の印を重ねるので、そこを空けて名前を書く
-export function soundCard(name) {
+export const linkCard = name => soundCard(name, '↗');
+export function soundCard(name, mark = '♪') {
   const c = document.createElement('canvas'), g = c.getContext('2d'), font = '600 44px -apple-system, "Hiragino Sans", "Yu Gothic UI", sans-serif';
   g.font = font;
   let t = name;
@@ -133,7 +134,7 @@ export function soundCard(name) {
   g.fillStyle = '#fff'; g.strokeStyle = '#2f7cf6'; g.lineWidth = 4;
   g.beginPath(); g.rect(2, 2, c.width - 4, 84); g.fill(); g.stroke();
   g.font = font; g.textBaseline = 'middle';
-  g.fillStyle = '#2f7cf6'; g.textAlign = 'center'; g.fillText('♪', 44, 46);
+  g.fillStyle = '#2f7cf6'; g.textAlign = 'center'; g.fillText(mark, 44, 46);
   g.fillStyle = '#1b1b1b'; g.textAlign = 'left'; g.fillText(t, 92, 46);
   return { src: c.toDataURL('image/png'), r: c.height / c.width };
 }

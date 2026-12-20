@@ -72,7 +72,7 @@ function cleanItem(it, media) {
     if (typeof it.src !== 'string' || !/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(it.src)) return null;
     const m = media.get(it.f), file = m ? { f: m.id, ft: m.type.startsWith('audio') ? 'a' : 'v', fn: m.name, fz: m.blob.size }
       : /^[a-z0-9]{6,40}$/.test(it.f) && ['v', 'a'].includes(it.ft) ? mediaRef(it) : null;
-    return { t: 'i', id, x: it.x, y: it.y, w: it.w, h: it.h, src: it.src, ...(it.ph ? { ph: 1 } : {}), ...(it.lk ? { lk: 1 } : {}), ...(typeof it.u === 'string' && it.u.length < 4000 && toUrl(it.u) ? { u: toUrl(it.u) } : {}), ...(file ? { ...file, ...(pos(it.ta) ? { ta: it.ta } : {}), ...(pos(it.tb) ? { tb: it.tb } : {}) } : {}), ...g };
+    return { t: 'i', id, x: it.x, y: it.y, w: it.w, h: it.h, src: it.src, ...(it.ph ? { ph: 1 } : {}), ...(it.lk ? { lk: 1 } : {}), ...(it.ln && typeof it.u === 'string' && it.u.length < 4000 && toUrl(it.u) ? { ln: str(it.ln, 200) || 'リンク' } : {}), ...(typeof it.u === 'string' && it.u.length < 4000 && toUrl(it.u) ? { u: toUrl(it.u) } : {}), ...(file ? { ...file, ...(pos(it.ta) ? { ta: it.ta } : {}), ...(pos(it.tb) ? { tb: it.tb } : {}) } : {}), ...g };
   }
   const c = /^#[0-9a-f]{6}$/i.test(it.c) ? it.c : '#1b1b1b';
   if (it.t === 's') {

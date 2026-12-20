@@ -8,12 +8,14 @@ import { cleanShape } from './shapes.js';
 import { initPalette, recolorPalette } from './palette.js';
 import { openOverview, closeOverview } from './overview.js';
 import * as cue from './q.js';
-import { initCalc } from './calc.js';
+import { initCalc, floatWin } from './calc.js';
+import { printedPages, pageNames, plain, indexPage, findIn, urlsIn, looksUrl } from './find.js';
+import { readPage, loose } from './pageread.js';
 import { initCalendar } from './calendar.js';
 import { findWords } from './mark.js';
 import { makeZip, readZip, isZip } from './zip.js';
 import { loadOcr, ocrSaved, readInk, readPrint, shapeOf, shapeDist } from './ocr.js';
-import { findBox, fitIn, freeBox, overlaps, shot, toUrl, player, linkImage, card, soundCard, mediaType, sizeText } from './media.js';
+import { findBox, fitIn, freeBox, overlaps, shot, toUrl, player, linkImage, card, soundCard, linkCard, mediaType, sizeText } from './media.js';
 
 const $ = id => document.getElementById(id);
 const COLORS = ['#1b1b1b', '#e0262b', '#1f4fd1', '#0f8f45', '#f08a00', '#ffd400'];
@@ -363,7 +365,8 @@ async function openDoc(id, vid, focus) {
     const pdf = await openPdf(buf);
     st.pdf?.destroy?.();
     renderQ.clear();
-    Object.assign(st, { doc, ver, buf, pdf, thumbs: new Map(), notes: await db.getNotes(ver.vid), undo: [], redo: [], sel: null });
+    find.close();
+    Object.assign(st, { doc, ver, buf, pdf, texts: null, nums: null, names: null, links: {}, hits: [], hitAt: -1, thumbs: new Map(), notes: await db.getNotes(ver.vid), undo: [], redo: [], sel: null });
     st.sizes = [];
     for (let i = 1; i <= pdf.numPages; i++) {
       const vp = (await pdf.getPage(i)).getViewport({ scale: 1 });
@@ -385,6 +388,7 @@ async function openDoc(id, vid, focus) {
     updateToolbar();
     updateUndo();
     if (focus != null) scrollToPage(focus);
+    setTimeout(() => { if (st.pdf === pdf) loadTexts().catch(console.error); }, 400); // 最初のページを先に出す
   } catch (err) {
     busy(false);
     console.error(err);
@@ -399,11 +403,16 @@ function fullOrder(order, n) {
   return out;
 }
 const posOf = i => st.notes.order.indexOf(i);
+// ページの呼び名。印刷された番号が読めた台本ではその番号、ほかは紙の枚数
+const pageName = i => (st.nums ? st.names.get(i) : null) || { t: String(posOf(i) + 1), n: posOf(i) + 1 };
+const pLabel = i => { const { t, n } = pageName(i); return n ? `p.${t}` : t; };
+function nameAll() {
+  st.names = st.nums ? pageNames(st.nums, st.notes.order) : null;
+  for (const i of st.notes.order) st.pageEls[i].querySelector('.pno').textContent = pLabel(i);
+}
 function applyOrder() {
-  st.notes.order.forEach((i, k) => {
-    st.inner.appendChild(st.pageEls[i]);
-    st.pageEls[i].querySelector('.pno').textContent = `p.${k + 1}`;
-  });
+  for (const i of st.notes.order) st.inner.appendChild(st.pageEls[i]);
+  nameAll();
   const add = st.inner.querySelector('.add-page');
   if (add) st.inner.appendChild(add); // いつも最後に置く
 }
@@ -546,6 +555,8 @@ function drawPage(i) {
     }
   }
   for (const it of items(i)) if (it.lk) svg.appendChild(lockBtn(i, it, [it.id], true));
+  for (const l of [...(st.links?.[i] || []), ...typedLinks(i)]) svg.appendChild(linkBtn(i, l));
+  st.hits?.forEach((h, k) => { if (h.i === i) for (const b of h.boxes) svg.appendChild(ink.el('rect', { class: 'find-box' + (k === st.hitAt ? ' on' : ''), x: b.x - 1, y: b.y - 1, width: b.w + 2, height: b.h + 2 })); });
   markPlaying(svg);
   if (inline?.i === i) placeInline();
   if (st.notes.warn?.[i]) {
@@ -566,7 +577,14 @@ function currentPage() {
   });
   return best;
 }
-function updatePageInd() { if (!st.pageEls.length || !st.doc) return; $('pageInd').textContent = `${posOf(currentPage()) + 1}/${st.pageEls.length}`; }
+function updatePageInd() { if (!st.pageEls.length || !st.doc) return; 
+  const i = currentPage(), sheet = `${posOf(i) + 1}/${st.pageEls.length}`, el = $('pageInd');
+  if (!st.nums) { el.textContent = sheet; return; }
+  const { t, n, guess } = pageName(i), b = document.createElement('b'), s = document.createElement('small');
+  b.textContent = t; s.textContent = sheet;
+  b.className = guess ? 'guess' : n ? '' : 'word';
+  el.replaceChildren(b, s);
+}
 $('pages').addEventListener('scroll', () => requestAnimationFrame(updatePageInd), { passive: true });
 
 function scrollToPage(i) {
@@ -595,9 +613,32 @@ function setZoom(z, ax, ay) {
   rerenderVisible();
 }
 $('pageInd').onclick = async () => {
-  const v = await ask(`何ページへ移動しますか？（1〜${st.pageEls.length}）`, [{ label: 'やめる', value: null }, { label: '移動', value: '__input', primary: true }], { input: '', numeric: true });
-  const n = parseInt(v, 10);
-  if (n) scrollToPage(st.notes.order[Math.max(1, Math.min(st.pageEls.length, n)) - 1]);
+  closeTextEdit();
+  const list = st.notes.order.map(i => ({ i, ...pageName(i) })).filter(v => v.n), lo = Math.min(...list.map(v => v.n)), hi = Math.max(...list.map(v => v.n));
+  const body = document.createElement('div'), out = document.createElement('output'), keys = document.createElement('div');
+  let v = '';
+  body.className = 'jump'; keys.className = 'calc-keys';
+  const press = k => { v = k === '⌫' ? v.slice(0, -1) : (v + k).replace(/^0+/, '').slice(0, 4); out.textContent = v || '–'; };
+  for (const k of ['1', '2', '3', '4', '5', '6', '7', '8', '9', '最初', '0', '⌫']) {
+    const b = document.createElement('button');
+    b.className = 'calc-key' + (/\d/.test(k) ? '' : ' fn');
+    b.textContent = k === '最初' && pageName(st.notes.order[0]).cover ? '表紙' : k;
+    if (k === '⌫') b.setAttribute('aria-label', '1文字消す');
+    b.onclick = () => (k === '最初' ? st.closeDlg('first') : press(k));
+    keys.appendChild(b);
+  }
+  press('');
+  body.append(out, keys);
+  const key = e => { if (/^\d$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') press('⌫'); else if (e.key === 'Enter') { e.preventDefault(); st.closeDlg('go'); } else if (e.key === 'Escape') st.closeDlg(null); };
+  document.addEventListener('keydown', key);
+  const r = await ask(`${st.nums ? '台本に印刷されたページ番号' : 'ページ'}を入れてください（${lo}〜${hi}）`, [{ label: 'やめる', value: null }, { label: '移動', value: 'go', primary: true }], { body });
+  document.removeEventListener('keydown', key);
+  if (r === 'first') { scrollToPage(st.notes.order[0]); return; }
+  if (!r || !v) return;
+  // その番号がなければ、いちばん近い前の番号へ
+  const want = +v, hit = list.find(p => p.n === want) || list.filter(p => p.n < want).sort((a, b) => b.n - a.n)[0] || list.reduce((a, b) => (b.n < a.n ? b : a));
+  if (hit.n !== want) toast(`${want} ページはないので、${hit.n} ページへ移動しました`, 2200);
+  scrollToPage(hit.i);
 };
 let resizeT;
 window.addEventListener('resize', () => {
@@ -922,14 +963,16 @@ const endSoundHold = () => { clearTimeout(soundHold?.t); soundHold = null; };
 wrapEl.addEventListener('pointerdown', e => {
   endSoundHold(); soundHeld = false;
   const it = mediaAt(e);
-  if (it?.f) soundHold = { x: e.clientX, y: e.clientY, t: setTimeout(() => { soundHold = null; soundHeld = true; openRange(it.id); }, 500) }; // 長押し：左上の窓で、始まりと終わりを決める
+  const page = it?.ln ? pageAt(e.target) : -1;
+  if (it?.ln) soundHold = { x: e.clientX, y: e.clientY, t: setTimeout(() => { soundHold = null; soundHeld = true; editLink(page, it.id); }, 500) }; // 長押し：リンクと名前を直す
+  else if (it?.f) soundHold = { x: e.clientX, y: e.clientY, t: setTimeout(() => { soundHold = null; soundHeld = true; openRange(it.id); }, 500) }; // 長押し：左上の窓で、始まりと終わりを決める
 });
 wrapEl.addEventListener('pointermove', e => { if (soundHold && Math.hypot(e.clientX - soundHold.x, e.clientY - soundHold.y) > 12) endSoundHold(); });
 for (const n of ['pointerup', 'pointercancel']) wrapEl.addEventListener(n, endSoundHold);
-wrapEl.addEventListener('click', e => { const n = e.target.closest?.('.lock-btn'); if (n) toggleLock(n); });
+wrapEl.addEventListener('click', e => { const n = e.target.closest?.('.lock-btn'), l = e.target.closest?.('.link-open'); if (n) toggleLock(n); else if (l) openUrl(l.dataset.u); });
 wrapEl.addEventListener('click', e => { const it = mediaAt(e); if (soundHeld) soundHeld = false; else if (it?.f && it.ft !== 'a') playInline(it); else if (it) openMedia(it); });
 wrapEl.addEventListener('pointerdown', e => {
-  if (!g && e.target.closest?.('.lock-btn')) return;
+  if (!g && e.target.closest?.('.lock-btn, .link-open')) return;
   if (!g && !onHandle(e) && mediaAt(e)) return;
   if (g || !canDraw(e) || e.target.closest('.text-edit, .inline-clip')) return;
   const scaling = onHandle(e);
@@ -1143,7 +1186,7 @@ wrapEl.addEventListener('touchstart', e => {
     e.preventDefault();
     return;
   }
-  if (st.tool === 'hand' || e.target.closest?.('.add-page') || e.target.closest?.('.media-open, .lock-btn, .inline-clip')) return;
+  if (st.tool === 'hand' || e.target.closest?.('.add-page') || e.target.closest?.('.media-open, .link-open, .lock-btn, .inline-clip')) return;
   if ([...e.touches].some(isPen) || !st.penOnly) e.preventDefault();
 }, { passive: false });
 wrapEl.addEventListener('touchmove', e => {
@@ -1155,7 +1198,7 @@ wrapEl.addEventListener('touchmove', e => {
     return;
   }
   if (g?.pen) { e.preventDefault(); return; }
-  if (st.tool === 'hand' || e.target.closest?.('.add-page') || e.target.closest?.('.media-open, .lock-btn, .inline-clip')) return;
+  if (st.tool === 'hand' || e.target.closest?.('.add-page') || e.target.closest?.('.media-open, .link-open, .lock-btn, .inline-clip')) return;
   if ([...e.touches].some(isPen) || !st.penOnly) e.preventDefault();
 }, { passive: false });
 // 指で2回たたくと元に戻す。ペンで書いている間や直後は、手のひらの誤操作を避けるため効かない
@@ -1168,7 +1211,7 @@ function toast(msg, ms = 900) {
 }
 wrapEl.addEventListener('touchstart', e => {
   const t = e.touches[0];
-  tap = e.touches.length === 1 && !isPen(t) && !(t.radiusX > 40) && (st.penOnly || st.tool === 'hand') && !e.target.closest?.('.media-open, .lock-btn, .inline-clip, .add-page, .text-edit')
+  tap = e.touches.length === 1 && !isPen(t) && !(t.radiusX > 40) && (st.penOnly || st.tool === 'hand') && !e.target.closest?.('.media-open, .link-open, .lock-btn, .inline-clip, .add-page, .text-edit')
     ? { x: t.clientX, y: t.clientY, at: performance.now() } : null;
   if (!tap) tapPrev = null;
 }, { passive: true });
@@ -1258,7 +1301,7 @@ for (const n of ['fullscreenchange', 'webkitfullscreenchange']) document.addEven
 document.addEventListener('pointerdown', e => { if (!$('menu').hidden && !e.target.closest('#menu, #menuBtn')) $('menu').hidden = true; });
 $('back').onclick = async () => {
   closeTextEdit();
-  stopSound(); closePlayer(); closePop(); calc.close(); cal.close();
+  stopSound(); closePlayer(); closePop(); calc.close(); cal.close(); find.close();
   if (st.doc?.kind === 'note') { try { st.doc.thumb = await noteThumb(); } catch (e) { console.error(e); } }
   await saveNow(); st.doc = null; st.pdf?.destroy?.(); st.pdf = null; io?.disconnect(); $('pages').textContent = ''; renderHome(); };
 $('mRename').onclick = async () => {
@@ -1541,7 +1584,7 @@ function openReview() {
     const r = document.createElement('div');
     r.className = 'rv-row';
     r.innerHTML = `
-      <div class="rv-side"><div class="cap"><b>古い稿 p.${posOf(row.oi) + 1}</b><span>書き込み ${row.items.length}</span></div><div class="rv-thumb old"></div></div>
+      <div class="rv-side"><div class="cap"><b>古い稿 ${posOf(row.oi) + 1}枚目</b><span>書き込み ${row.items.length}</span></div><div class="rv-thumb old"></div></div>
       <div class="rv-mid">→<input class="rv-target" type="number" min="1" max="${nNew}" inputmode="numeric" aria-label="移す先のページ"><span class="chip"></span></div>
       <div class="rv-side"><div class="cap"><b class="tcap"></b><span class="why"></span></div><div class="rv-thumb new"></div></div>`;
     row.el = r;
@@ -1576,7 +1619,7 @@ function rowStatus(row) {
   const chip = r.querySelector('.chip');
   chip.className = 'chip' + (none ? ' none' : row.warn ? ' warn' : '');
   chip.textContent = keep ? '入れたページ' : none ? '移す先なし' : row.warn ? '要確認' : row.manual ? '手で指定' : '自動';
-  r.querySelector('.tcap').textContent = keep ? 'そのまま引き継ぐ' : none ? (rv && $('rvAppend').checked ? '最後に付ける' : '移さない') : `新しい稿 p.${row.target + 1}`;
+  r.querySelector('.tcap').textContent = keep ? 'そのまま引き継ぐ' : none ? (rv && $('rvAppend').checked ? '最後に付ける' : '移さない') : `新しい稿 ${row.target + 1}枚目`;
   const moved = (row.groups || []).filter(g => Math.hypot(g.dx, g.dy) > 2).length;
   r.querySelector('.why').textContent = none ? '' : [moved ? `位置を合わせた ${moved} か所` : '', row.warn ? '枠の中を確認' : ''].filter(Boolean).join('・');
   r.hidden = $('rvOnlyWarn').checked && !none && !row.warn;
@@ -1731,7 +1774,7 @@ async function insertPdf(file) {
   busy('ファイルを読み込んでいます…', 0);
   const add = await file.arrayBuffer(), pdf = await openPdf(add), n = pdf.numPages;
   busy(false);
-  const ok = await ask(`「${file.name}」の ${n} ページを、今のページ（p.${posOf(at) + 1}）の後ろに入れます。\n順番は「ページ一覧」で変えられます。`, [{ label: 'やめる', value: false }, { label: '入れる', value: true, primary: true }]);
+  const ok = await ask(`「${file.name}」の ${n} ページを、今のページ（${pLabel(at)}）の後ろに入れます。\n順番は「ページ一覧」で変えられます。`, [{ label: 'やめる', value: false }, { label: '入れる', value: true, primary: true }]);
   if (!ok) { pdf.destroy(); return; }
   busy('ページを入れています…', 0);
   const added = await importNotes(pdf, p => busy(null, p * 0.6));
@@ -1774,7 +1817,7 @@ async function addBlank(size, paper, at) {
 $('mBlank').onclick = async () => {
   $('menu').hidden = true;
   const at = currentPage();
-  const pick = await askPaper(`今のページ（p.${posOf(at) + 1}）の後ろに、ページを足します。紙を選んで、向きを押してください。`, st.doc.paper || 'plain');
+  const pick = await askPaper(`今のページ（${pLabel(at)}）の後ろに、ページを足します。紙を選んで、向きを押してください。`, st.doc.paper || 'plain');
   if (!pick) return;
   if (st.doc.kind === 'note') st.doc.paper = pick.paper; // 次に「＋ ページを足す」を押したときも同じ紙にする
   await addBlank(pick.size, pick.paper, at);
@@ -1802,6 +1845,7 @@ function showOverview(current = currentPage()) {
   show('overview');
   openOverview({
     order: st.notes.order, current, size: i => st.sizes[i],
+    label(i, order) { const v = st.nums ? pageNames(st.nums, order).get(i) : { n: 1, t: order.indexOf(i) + 1 }; return v.n ? `p.${v.t}` : v.t; },
     badge: i => [st.doc.kind !== 'note' && st.notes.ins.includes(i) && '入れたページ', st.notes.extra?.includes(i) && '移す先なし'].filter(Boolean).join('・'),
     async fill(i, box) {
       const pdf = st.pdf;
@@ -1825,7 +1869,7 @@ function showOverview(current = currentPage()) {
     onOrder(order) { st.notes.order = order; scheduleSave(); },
     onOpen: hideOverview,
     async onRemove(i) {
-      const ok = await ask(`このページ（p.${posOf(i) + 1}）を外します。書き込みも消え、元に戻せません。`, [{ label: 'やめる', value: false }, { label: '外す', value: true, primary: true }]);
+      const ok = await ask(`このページ（${pLabel(i)}）を外します。書き込みも消え、元に戻せません。`, [{ label: 'やめる', value: false }, { label: '外す', value: true, primary: true }]);
       if (!ok) return;
       try {
         busy('ページを外しています…', 0.4);
@@ -1901,9 +1945,10 @@ async function dropMark(cx, cy) {
 }
 
 let ql = null; // 開いている Qリストの行: [{ q, i, near, print, inp }]
-async function pageTexts(i) {
+// all: 空白に見えるものも残す（文字情報が壊れた PDF では、空白に見えても字があることがある）
+async function pageTexts(i, all) {
   const page = await st.pdf.getPage(i + 1), vp = page.getViewport({ scale: 1 });
-  return (await page.getTextContent()).items.filter(t => t.str?.trim()).map(t => {
+  return (await page.getTextContent({ disableNormalization: !!all })).items.filter(t => (all ? t.str : t.str?.trim())).map(t => {
     const [x, y] = vp.convertToViewportPoint(t.transform[4], t.transform[5]), h = t.height || Math.hypot(t.transform[2], t.transform[3]);
     return { s: t.str, x, y: y - h, w: t.width, h };
   });
@@ -1944,13 +1989,13 @@ async function openQlist() {
     d.className = 'q-row';
     d.innerHTML = '<button class="q-go"><span></span><small></small></button><div class="q-ink"></div><input type="text" placeholder="言葉を書く"><div><div class="q-print"></div></div>';
     d.querySelector('.q-go span').textContent = r.q.n;
-    d.querySelector('.q-go small').textContent = `p.${posOf(r.i) + 1}`;
+    d.querySelector('.q-go small').textContent = pLabel(r.i);
     d.querySelector('.q-go').onclick = () => { closeQlist(); scrollToPage(r.i); };
     r.printEl = d.querySelector('.q-print');
     for (const m of r.play) {
       const b = document.createElement('button');
       b.className = 'btn q-play';
-      b.textContent = `${m.ft === 'a' ? '♪' : '▶'} ${m.f ? m.fn : 'リンク'}${m.ta || m.tb ? `（${clock(m.ta || 0)}〜${m.tb ? clock(m.tb) : ''}）` : ''}`;
+      b.textContent = `${m.ln ? '↗' : m.ft === 'a' ? '♪' : '▶'} ${m.f ? m.fn : m.ln || 'リンク'}${m.ta || m.tb ? `（${clock(m.ta || 0)}〜${m.tb ? clock(m.tb) : ''}）` : ''}`;
       b.dataset.m = m.id;
       b.onclick = () => openMedia(m);
       r.printEl.after(b);
@@ -2060,7 +2105,7 @@ async function readQlist() {
 let ready = false;
 const scanned = new Map(); // 絵から読んだ印刷の言葉（開いている間だけ覚える）
 function closeQlist() { if (document.activeElement?.blur) document.activeElement.blur(); ql = null; $('qRows').textContent = ''; show('viewer'); rerenderVisible(); }
-const qTable = () => [['Q', 'ページ', '言葉', '台本の印刷'], ...ql.map(r => [r.q.n, String(posOf(r.i) + 1), r.inp.value.trim(), r.print])];
+const qTable = () => [['Q', 'ページ', '言葉', '台本の印刷'], ...ql.map(r => [r.q.n, pageName(r.i).t, r.inp.value.trim(), r.print])];
 $('mQlist').onclick = openQlist;
 $('qRead').onclick = readQlist;
 $('qClose').onclick = closeQlist;
@@ -2078,7 +2123,7 @@ async function dropMedia(cx, cy, video) {
   const at = dropAt(cx, cy);
   if (!at) return;
   const { i, x, y } = at, s = st.sizes[i];
-  const old = [...items(i)].reverse().find(it => it.t === 'i' && it.ph && it.ft !== 'a' && ink.hit(it, x, y, 0));
+  const old = [...items(i)].reverse().find(it => it.t === 'i' && it.ph && it.ft !== 'a' && !it.ln && ink.hit(it, x, y, 0));
   const others = items(i).filter(it => it.t === 'i' && it.ph);
   // 新しく置く場所。台本の四角が空いていればその中、埋まっていれば、前に置いたものに重ならない近くの場所
   let box = null, like = old; // like: 大きさをそろえる相手
@@ -2327,7 +2372,7 @@ $('mZip').onclick = async () => {
     for (const i of st.notes.order) for (const it of items(i)) {
       if (it.t !== 'i' || !it.ph || it.f || it.u || pics.has(it.src)) continue;
       pics.add(it.src);
-      files.push({ name: free(`静止画/${posOf(i) + 1}ページ.${it.src.startsWith('data:image/png') ? 'png' : 'jpg'}`), blob: await (await fetch(it.src)).blob() });
+      files.push({ name: free(`静止画/${pLabel(i)}.${it.src.startsWith('data:image/png') ? 'png' : 'jpg'}`), blob: await (await fetch(it.src)).blob() });
     }
     if (!files.length) { say('この台本には、動画・静止画・音がまだありません。'); return; }
     busy('zip を作っています…', 0);
@@ -2578,6 +2623,7 @@ function playInline(it) {
 }
 
 function openMedia(it) {
+  if (it.ln) { openUrl(it.u); return; }
   if (it.f && it.ft === 'a') { $('playerBody').querySelector('video')?.pause(); toggleSound(it); return; }
   stopSound(); closeInline();
   if (it.f) { openRange(it.id); return; }
@@ -2594,6 +2640,254 @@ function openMedia(it) {
   a.className = 'open-link'; a.href = u; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = `ブラウザで開く：${u}`;
   openPlayer(p ? '映像' : 'リンク', ...body, a);
 }
+
+// ---------------- リンク（ネットのページ） ----------------
+function openUrl(s) {
+  const u = toUrl(s);
+  if (!u) return;
+  const a = document.createElement('a');
+  a.href = u; a.target = '_blank'; a.rel = 'noopener noreferrer';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+const hostOf = u => new URL(u).hostname.replace(/^www\./, '');
+async function askLink(old) {
+  let v = old?.u || '', name = old && old.ln !== hostOf(old.u) ? old.ln : '';
+  for (let msg = '開きたいページのURLを貼り付けてください。';;) {
+    const body = document.createElement('label'), n = document.createElement('input');
+    body.className = 'link-name'; n.type = 'text'; n.value = name; n.maxLength = 60; n.placeholder = '例：大会の公式サイト';
+    body.append('ボタンに出す名前（なくてもよい）', n);
+    v = await ask(msg, [{ label: 'やめる', value: null }, { label: '決定', value: '__input', primary: true }], { input: v, body });
+    if (v == null) return null;
+    name = n.value.trim();
+    const u = toUrl(v);
+    if (u) return { u, ln: name || hostOf(u) };
+    msg = 'URLとして読めませんでした。https:// で始まるものを貼り付けてください。';
+  }
+}
+async function dropLink(cx, cy, size) {
+  const at = dropAt(cx, cy);
+  if (!at) return;
+  const l = await askLink();
+  if (!l) return;
+  const c = linkCard(l.ln), h = 18 * size, w = h / c.r, s = st.sizes[at.i];
+  addItems(at.i, [{ t: 'i', id: db.uid(), ph: 1, x: Math.max(0, Math.min(s.w - w, at.x - h / 2)), y: Math.max(0, at.y - h / 2), w, h, src: c.src, ...l }]);
+  toast('青い丸を押すと開きます。長押しで直せます', 2600);
+}
+async function editLink(i, id) {
+  const old = items(i).find(it => it.id === id), l = old && await askLink(old);
+  if (!l || !items(i).some(it => it.id === id)) return;
+  const before = ink.clone(items(i)), c = linkCard(l.ln);
+  st.notes.pages[i] = items(i).map(it => (it.id === id ? { ...it, ...l, src: c.src, w: it.h / c.r } : it));
+  clearSel(); drawPage(i);
+  commit(i, before);
+}
+// 台本に印刷された URL と、打った文字の中の URL には、後ろに開くボタンを出す
+function typedLinks(i) {
+  const out = [];
+  for (const it of items(i)) if (it.t === 'x') {
+    const us = urlsIn(it.v), b = us.length && ink.bbox(it);
+    us.forEach(({ u }, k) => out.push({ u, x: b.x + b.w + k * 18, y: b.y, w: 0, h: Math.min(b.h, 18) }));
+  }
+  return out;
+}
+function linkBtn(i, l) {
+  const s = st.sizes[i], r = 7, cx = Math.min(s.w - r, l.x + l.w + r + 2), cy = Math.max(r, Math.min(s.h - r, l.y + l.h / 2)), n = ink.el('g', { class: 'link-open' }), t = ink.el('title', {});
+  n.dataset.u = l.u; t.textContent = `開く：${l.u}`;
+  n.append(t, ink.el('circle', { cx, cy, r: r * 1.6, fill: 'transparent' }), ink.el('circle', { cx, cy, r, fill: '#2f7cf6' }),
+    ink.el('path', { d: `M${cx - 2.6} ${cy + 2.6}L${cx + 2.6} ${cy - 2.6}M${cx - 1.6} ${cy - 2.6}H${cx + 2.6}V${cy + 1.6}`, fill: 'none', stroke: '#fff', 'stroke-width': 1.5 }));
+  return n;
+}
+
+// ---------------- 台本の文字を読む（ページ番号・検索・URL） ----------------
+function loadTexts() {
+  if (st.texts) return st.texts;
+  const pdf = st.pdf;
+  st.texts = (async () => {
+    const out = [], links = {}, vid = st.ver.vid;
+    for (let i = 0; i < pdf.numPages; i++) {
+      if (st.pdf !== pdf) return null; // 別の台本を開いた
+      let texts = [];
+      const ls = [];
+      try {
+        texts = await pageTexts(i);
+        for (const t of texts) for (const { u, a, b } of urlsIn(t.s)) ls.push({ u, x: t.x + t.w * a / t.s.length, y: t.y, w: t.w * (b - a) / t.s.length, h: t.h });
+        const page = await pdf.getPage(i + 1), vp = page.getViewport({ scale: 1 });
+        for (const a of await page.getAnnotations()) if (a.subtype === 'Link' && toUrl(a.url)) {
+          const [x0, y0, x1, y1] = vp.convertToViewportRectangle(a.rect), b = { x: Math.min(x0, x1), y: Math.min(y0, y1), w: Math.abs(x1 - x0), h: Math.abs(y1 - y0) };
+          const twin = ls.findIndex(l => overlaps(l, b, 0));
+          if (twin >= 0) ls.splice(twin, 1); // 文字と重なっていれば、埋め込まれたほうを使う
+          ls.push({ ...b, u: a.url });
+        }
+      } catch (e) { if (st.pdf === pdf) console.error(e); }
+      out.push(texts);
+      if (ls.length) links[i] = ls;
+    }
+    if (st.pdf !== pdf) return null;
+    const ours = new Set([...(st.notes.ins || []), ...(st.notes.extra || [])]); // アプリで入れたページや、前の稿のページは数えない
+    st.nums = st.doc.kind === 'note' ? null : printedPages(out.map((t, i) => (ours.has(i) ? null : t)), st.sizes);
+    st.links = links;
+    if (st.nums) { nameAll(); updatePageInd(); }
+    for (const i in links) drawPage(+i);
+    // 文字情報が壊れたページは、絵から読んだものを使う。前に読んであれば、それを出す
+    const saved = await db.getRead(vid).catch(() => null) || {}, bad = new Map();
+    const index = out.map((t, i) => {
+      if (!cue.garbled(t)) return indexPage(t);
+      const sign = signOf(t);
+      if (!saved[sign]) bad.set(i, sign);
+      return readIndex(saved[sign] || []);
+    });
+    return { pdf, vid, index, saved, bad, none: out.filter(t => !t.length).length };
+  })();
+  return st.texts;
+}
+
+const readIndex = lines => { const x = indexPage(lines); return { ...x, key: loose(x.key), read: true }; };
+// ページの中身の目印（ページを足したり外したりして番号が変わっても、読んだものを使えるように）
+function signOf(texts) {
+  let h = 5381;
+  for (const t of texts) for (const c of `${t.s}${Math.round(t.x)},${Math.round(t.y)}`) h = ((h * 33) ^ c.codePointAt(0)) >>> 0;
+  return `${texts.length}-${h.toString(36)}`;
+}
+// 文字情報が壊れたページを、今のページから順に絵から読む。書いている間は待つ
+let readJob = null; // { data, done, total }
+async function readBad(data) {
+  if (readJob) return;
+  const job = readJob = { data, done: 0, total: data.bad.size }, alive = () => st.pdf === data.pdf;
+  const idle = async () => {
+    do await new Promise(r => setTimeout(r, g || pinch || performance.now() - lastPen < 800 ? 200 : 0)); while (alive() && (g || pinch || performance.now() - lastPen < 800));
+    return alive();
+  };
+  let fresh = 0;
+  try {
+    $('findInfo').textContent = '読み取りの準備をしています…';
+    await loadOcr(f => { if (alive()) $('findInfo').textContent = `読み取りの準備をしています…（初回だけ）${Math.round(f * 100)}%`; });
+    if (!alive()) return;
+    $('findInfo').textContent = '';
+    const known = new Map(), cur = posOf(currentPage()), todo = [...data.bad.keys()].sort((a, b) => (posOf(a) < cur) - (posOf(b) < cur) || posOf(a) - posOf(b));
+    for (const i of todo) {
+      if (!await idle()) return;
+      const c = await renderPage(await data.pdf.getPage(i + 1), document.createElement('canvas'), 3, false), sign = data.bad.get(i);
+      const lines = await readPage(c, 3, await pageTexts(i, true), known, idle);
+      c.width = c.height = 0;
+      if (!lines || !alive()) return;
+      data.saved[sign] = lines; data.index[i] = readIndex(lines); data.bad.delete(i);
+      job.done++; fresh++;
+      if (fresh >= 10) { fresh = 0; await db.putRead(data.vid, data.saved); if (!$('find').hidden && st.hitAt < 0) await search(); }
+      findNote(data);
+    }
+  } catch (err) {
+    console.error(err);
+    if (alive()) say('文字を読み取れませんでした。\n' + (err?.message || err));
+  } finally {
+    readJob = null;
+    if (job.done) await db.putRead(data.vid, data.saved).catch(console.error);
+    if (alive() && !$('find').hidden) { if (st.hitAt < 0) await search(); else findNote(data); }
+  }
+}
+// 検索の窓の下に、探せないページのことを出す
+async function findNote(data) {
+  const n = data.bad.size, box = $('findNote');
+  box.textContent = '';
+  if (readJob?.data === data) { box.textContent = `絵から文字を読み取っています… ${readJob.done} / ${readJob.total} ページ（書き込みながらで大丈夫です）`; return; }
+  if (data.none && st.doc.kind !== 'note') box.append(`文字の情報がない ${data.none} 枚は探せません。`);
+  if (!n) return;
+  const b = document.createElement('button'), saved = await ocrSaved();
+  if (box.querySelector('button') || st.pdf !== data.pdf) return;
+  b.className = 'btn primary'; b.textContent = '文字を読み取る';
+  b.onclick = () => { readBad(data); findNote(data); };
+  box.append(`このPDFは、中の文字の情報が壊れているページが ${n} 枚あります。絵から読み取ると探せるようになります。数分かかりますが、この台本では1回だけです${saved ? '' : '（初めてのときは、約30MBを読み込みます。Wi-Fiがおすすめ）'}。`, b);
+}
+
+// ---------------- 言葉の検索 ----------------
+const FIND_MAX = 500;
+let findT, findRun = 0;
+const findWin = floatWin({ box: $('find'), head: $('findHead'), btn: $('findBtn'), close: $('findClose'), top: () => underBar(), left: () => 12, onOpen: () => { search(); $('findInput').focus(); } });
+const find = { close() { if ($('find').hidden) return; findWin.close(); clearHits(); } };
+$('findClose').onclick = find.close;
+const openFind = $('findBtn').onclick;
+$('findBtn').onclick = () => { if ($('find').hidden) openFind(); else find.close(); };
+function clearHits() {
+  findRun++;
+  clearTimeout(findT);
+  const on = new Set((st.hits || []).map(h => h.i));
+  st.hits = []; st.hitAt = -1;
+  $('findList').textContent = ''; $('findInfo').textContent = ''; $('findNote').textContent = '';
+  if (st.notes) for (const i of on) drawPage(i);
+}
+async function search() {
+  clearTimeout(findT);
+  const raw = $('findInput').value, q = plain(raw);
+  if (!q) { clearHits(); findBtns(); const r = findRun, data = await loadTexts(); if (r === findRun && data && !$('find').hidden) findNote(data); return; }
+  const run = ++findRun;
+  if (!readJob) $('findInfo').textContent = '探しています…';
+  const data = await loadTexts();
+  if (run !== findRun || !data) return;
+  const old = new Set((st.hits || []).map(h => h.i)), hits = [];
+  for (const i of st.notes.order) {
+    const own = [];
+    for (const it of items(i)) {
+      const s = it.t === 'x' ? it.v : it.t === 'n' && it.q ? `${it.n} ${it.m || ''}`.trim() : it.t === 'i' ? it.fn || it.ln || '' : '';
+      if (s && plain(s).includes(q)) own.push({ i, boxes: [ink.bbox(it)], before: '', hit: s.replace(/\s+/g, ' ').slice(0, 60), after: '', mine: true });
+    }
+    hits.push(...[...findIn(data.index[i], data.index[i].read ? loose(q) : q).map(h => ({ ...h, i })), ...own].sort((a, b) => a.boxes[0].y - b.boxes[0].y || a.boxes[0].x - b.boxes[0].x));
+  }
+  const more = hits.length > FIND_MAX;
+  st.hits = hits.slice(0, FIND_MAX); st.hitAt = -1;
+  for (const i of new Set([...old, ...st.hits.map(h => h.i)])) drawPage(i);
+  const list = document.createDocumentFragment();
+  if (looksUrl(raw)) {
+    const b = document.createElement('button');
+    b.className = 'find-row url'; b.textContent = `↗ ブラウザで開く：${raw.trim()}`;
+    b.onclick = () => openUrl(raw);
+    list.appendChild(b);
+  }
+  st.hits.forEach((h, k) => {
+    const b = document.createElement('button'), p = document.createElement('b'), t = document.createElement('span'), m = document.createElement('mark');
+    b.className = 'find-row'; p.textContent = pLabel(h.i); m.textContent = h.hit;
+    t.append(h.before, m, h.after, h.mine ? '（書き込み）' : '');
+    b.append(p, t);
+    b.onclick = () => { $('findInput').blur(); goHit(k); };
+    list.appendChild(b);
+  });
+  $('findList').replaceChildren(list);
+  $('findList').scrollTop = 0;
+  findNote(data);
+  $('findInfo').textContent = `${hits.length ? `${more ? `${FIND_MAX}件以上` : `${hits.length}件`}見つかりました。` : '見つかりませんでした。'}`;
+  findBtns();
+}
+function findBtns() { $('findPrev').disabled = $('findNext').disabled = !st.hits?.length; }
+function goHit(k) {
+  const h = st.hits[k];
+  if (!h) return;
+  const old = st.hits[st.hitAt]?.i, b = h.boxes[0], wrap = $('pages'), el = st.pageEls[h.i], s = pageScale(h.i);
+  st.hitAt = k;
+  if (old != null && old !== h.i) drawPage(old);
+  drawPage(h.i);
+  wrap.scrollTop = el.offsetTop + b.y * s - wrap.clientHeight * 0.35;
+  wrap.scrollLeft = el.offsetLeft + (b.x + b.w / 2) * s - wrap.clientWidth / 2;
+  $('findInfo').textContent = `${k + 1} / ${st.hits.length}件`;
+  [...$('findList').querySelectorAll('.find-row:not(.url)')].forEach((r, n) => { r.classList.toggle('on', n === k); if (n === k) r.scrollIntoView({ block: 'nearest' }); });
+}
+// まだ選んでいなければ、今のページから先（前）でいちばん近いもの
+function stepHit(d) {
+  const n = st.hits?.length;
+  if (!n) return;
+  if (st.hitAt >= 0) { goHit((st.hitAt + d + n) % n); return; }
+  const cur = posOf(currentPage()), k = d > 0 ? st.hits.findIndex(h => posOf(h.i) >= cur) : st.hits.findLastIndex(h => posOf(h.i) <= cur);
+  goHit(k >= 0 ? k : d > 0 ? 0 : n - 1);
+}
+const searchSoon = () => { clearTimeout(findT); findT = setTimeout(search, 250); };
+$('findInput').oninput = e => { if (!e.isComposing) searchSoon(); };
+$('findInput').addEventListener('compositionend', searchSoon);
+$('findInput').onkeydown = async e => {
+  if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+  e.preventDefault();
+  const d = e.shiftKey ? -1 : 1;
+  if (st.hitAt < 0) await search();
+  stepHit(d);
+};
+$('findPrev').onclick = () => stepHit(-1);
+$('findNext').onclick = () => stepHit(1);
 
 // ---------------- 電卓 ----------------
 const underBar = () => (document.querySelector('.screen:not([hidden]) .bar')?.getBoundingClientRect().bottom || 0) + 4;
@@ -2626,6 +2920,7 @@ initPalette({
     { icon: icon('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9l5 3-5 3z" fill="currentColor"/>'), title: '動画（ファイルやリンク）', w: () => 64, h: () => 36, drop: (x, y) => dropMedia(x, y, true), color: '#1b1b1b' },
     { icon: icon('<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="M4 17l5-4 3 2.5 4-4 4.5 4"/>'), title: '静止画（写真・スクショ）', w: () => 64, h: () => 36, drop: (x, y) => dropMedia(x, y, false), color: '#1b1b1b' },
     { icon: icon('<path d="M9 18V5.5l10-2V16"/><circle cx="6.5" cy="18" r="2.5" fill="currentColor"/><circle cx="16.5" cy="16" r="2.5" fill="currentColor"/>'), title: '音楽や効果音', w: s => 60 * s, h: s => 18 * s, drop: dropSound, color: '#1b1b1b' },
+    { icon: icon('<path d="M10 14a4 4 0 0 0 5.7 0l3.3-3.3a4 4 0 0 0-5.7-5.7L12 6.3"/><path d="M14 10a4 4 0 0 0-5.7 0L5 13.3A4 4 0 0 0 10.7 19l1.3-1.3"/>'), title: 'リンク（ネットのページを開くボタン）', w: s => 60 * s, h: s => 18 * s, drop: dropLink, color: '#1b1b1b' },
   ],
   color: () => st.hues.pen,
   pageScale: () => pageScale(currentPage()),

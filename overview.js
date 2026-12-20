@@ -36,7 +36,8 @@ export function openOverview(o) {
   }
   const read = () => [...grid.querySelectorAll('.ov-cell')].map(c => +c.dataset.i);
   const number = () => {
-    grid.querySelectorAll('.ov-cell').forEach((c, k) => { c.querySelector('b').textContent = `p.${k + 1}`; });
+    const now = read();
+    grid.querySelectorAll('.ov-cell').forEach(c => { c.querySelector('b').textContent = o.label(+c.dataset.i, now); });
     $('ovUndo').disabled = !hist.length;
   };
   number();

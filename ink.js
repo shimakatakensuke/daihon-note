@@ -214,11 +214,19 @@ export function itemSvg(it) {
     t.dataset.id = it.id;
     return t;
   }
-  if (it.f && it.ft === 'a') {
-    // 音：左の丸を押すと再生・停止。札のほかの所は、ペンで動かすときに持つ
-    const { f, ...pic } = it, o = el('g', {}), b = el('g', { class: 'media-open' }), r = it.h * 0.36, cx = it.x + it.h / 2, cy = it.y + it.h / 2;
+  if (it.ln || (it.f && it.ft === 'a')) {
+    // 音とリンク：左の丸を押すと、再生・停止か、ページを開く。札のほかの所は、ペンで動かすときに持つ
+    const { f, u, ln, ...pic } = it, o = el('g', {}), b = el('g', { class: 'media-open' }), r = it.h * 0.36, cx = it.x + it.h / 2, cy = it.y + it.h / 2;
     b.dataset.m = it.id;
     o.appendChild(itemSvg(pic));
+    if (ln) {
+      const a = r * 0.42;
+      b.append(el('rect', { x: it.x, y: it.y, width: it.h, height: it.h, fill: 'transparent' }), el('circle', { cx, cy, r, fill: '#2f7cf6' }),
+        el('path', { d: `M${cx - a} ${cy + a}L${cx + a} ${cy - a}M${cx - a * 0.5} ${cy - a}H${cx + a}V${cy + a * 0.5}`, fill: 'none', stroke: '#fff', 'stroke-width': r * 0.2 }));
+      o.appendChild(b);
+      o.dataset.id = it.id;
+      return o;
+    }
     b.append(el('rect', { x: it.x, y: it.y, width: it.h, height: it.h, fill: 'transparent' }), el('circle', { class: 'ring', cx, cy, r, fill: '#2f7cf6' }),
       el('path', { class: 'ic-play', d: `M${cx - r * 0.3} ${cy - r * 0.5}L${cx + r * 0.55} ${cy}L${cx - r * 0.3} ${cy + r * 0.5}Z`, fill: '#fff' }),
       el('rect', { class: 'ic-stop', x: cx - r * 0.4, y: cy - r * 0.4, width: r * 0.8, height: r * 0.8, fill: '#fff' }));
