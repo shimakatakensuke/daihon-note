@@ -490,7 +490,9 @@ svg.ink .find-box.on { fill: #ff8a00; fill-opacity: .55; stroke: #e0262b; stroke
 .shelf-cell small { color: var(--muted); font-size: 12px; }
 .shelf-view { height: 84px; padding: 8px; border-radius: 9px; background: #fff; cursor: grab; touch-action: pan-y; }
 .shelf-view svg { width: 100%; height: 100%; display: block; }
-.paper-black .shelf-view { background: #121212; }
+.paper-black .shelf-view { background: #121212; box-shadow: inset 0 0 0 1px rgba(255,255,255,.3); }
+/* マーカーは下の色と掛け合わせて塗るので、黒い地では真っ黒になる。リストとドラッグ中の絵では、そのままの色で塗る */
+.shelf svg.ink .hl, svg.ink.pal-ghost .hl { mix-blend-mode: normal; }
 
 /* 新しい稿への移行：1か所ずつ大きく見比べる */
 #cmp { z-index: 20; background: #1b2029; }

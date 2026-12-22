@@ -88,7 +88,7 @@ function texts() {
   $('cmpCut').classList.toggle('on', !!g.cut);
   $('cmpPrev').disabled = at === 0;
   $('cmpLater').disabled = at === steps.length - 1;
-  $('cmpWhole').textContent = whole ? 'この書き込みに寄る' : 'ページ全体';
+  $('cmpWhole').textContent = whole ? 'この書き込みを拡大' : 'ページ全体';
 }
 const changed = () => { H.changed(cur().row); texts(); if (sides.new) marks(); };
 
