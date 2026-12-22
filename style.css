@@ -548,3 +548,7 @@ svg.ink .find-box.on { fill: #ff8a00; fill-opacity: .55; stroke: #e0262b; stroke
   .bar.tools:has(#fullBtn:not([hidden])) .page-ind { min-width: 46px; padding: 0 4px; }
   .bar.tools:has(#fullBtn:not([hidden])) .swatch { width: 28px; height: 28px; }
 }
+
+.steps { margin: 0 0 12px; padding-left: 1.5em; line-height: 1.6; }
+.steps li { margin: 6px 0; }
+.steps + .btn { text-decoration: none; }

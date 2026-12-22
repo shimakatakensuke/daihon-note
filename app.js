@@ -95,7 +95,7 @@ function loadPrefs() {
       st.ws[k] = w.def.map((d, n) => { const v = p.ws?.[k]?.[n]; return v >= w.min && v <= w.max ? v : d; });
       st.wis[k] = [0, 1, 2].includes(p.wis?.[k]) ? p.wis[k] : [0, 1, 2].includes(p.wi) ? p.wi : 1;
     }
-    st.saveTo = ['share', 'dl', 'dir'].includes(p.saveTo) ? p.saveTo : null;
+    st.saveTo = ['share', 'dl', 'dir', 'place'].includes(p.saveTo) ? p.saveTo : null;
     Object.assign(st, { tool: WIDTHS[p.tool] || ['select', 'hand'].includes(p.tool) ? p.tool : 'pen', penOnly: p.penOnly ?? true, palOpen: p.palOpen ?? true, copyMedia: p.copyMedia === true, tips: p.tips === true, paperCol: LOOKS.includes(p.paperCol) ? p.paperCol : 'white' });
   }
 }
@@ -1537,6 +1537,22 @@ $('mExport').onclick = async () => {
 
 // ---- 保存ボタン：台本と書き込み（全部の版。動画と音の中身は入れない）を、決めた保存先へ1つのファイルで保存する ----
 const canDir = 'showDirectoryPicker' in window; // PC の Chrome・Edge など。iPad の Safari は、アプリがフォルダを覚えることができない
+// iPad では、「ショートカット」に決まったフォルダへ入れてもらう。はじめに1回だけ、使う人が作る
+const PLACE = 'いつもの場所に保存';
+async function placeGuide() {
+  const ol = document.createElement('ol'), a = document.createElement('a'), box = document.createElement('div');
+  ol.className = 'steps';
+  for (const t of [
+    '下の「ショートカットを開く」を押します。新しいショートカットの画面が出ます。',
+    '「ファイルを保存」を探して足します。',
+    '足した「ファイルを保存」の中を開き、「保存先を尋ねる」をオフにして、いつものフォルダを選びます。',
+    '「ファイルが存在する場合は上書き」をオンにします。',
+    `名前を「${PLACE}」にして、ⓘ の中の「共有シートに表示」をオンにします。`,
+  ]) { const li = document.createElement('li'); li.textContent = t; ol.appendChild(li); }
+  a.className = 'btn'; a.href = 'shortcuts://create-shortcut'; a.textContent = 'ショートカットを開く';
+  box.append(ol, a);
+  return ask(`はじめに1回だけ、iPadの「ショートカット」で準備します。\n次からは、保存ボタンを押して「${PLACE}」を選ぶだけです。`, [{ label: 'やめる', value: false }, { label: '準備ができた', value: true, primary: true }], { body: box });
+}
 async function chooseSaveTo() {
   const dir = canDir && await db.getSaveDir().catch(() => null), box = document.createElement('div');
   box.className = 'choices';
@@ -1547,11 +1563,12 @@ async function chooseSaveTo() {
     b.onclick = () => st.closeDlg(v);
     box.appendChild(b);
   };
+  if (canDir) add('dir', 'いつもの場所に保存する', dir ? `いまの場所：${dir.name}（押すと選び直せます）` : 'フォルダを1つ選ぶと、次からは押すだけでそこに入ります');
+  else if (isPad) add('place', 'いつもの場所に保存する', `保存ボタンのあと「${PLACE}」を押すと、決めたフォルダに入ります。はじめに1回だけ準備がいります`);
   add('share', '保存のたびに場所を選ぶ', '共有の画面が開きます。「"ファイル"に保存」で、iCloud Drive などのフォルダを選びます');
   add('dl', 'ダウンロードの場所へ、すぐ保存', 'iPadでは、「設定」の Safari の「ダウンロード」で選んだ場所に入ります');
-  if (canDir) add('dir', 'フォルダを決めて、すぐ保存', dir ? `いまのフォルダ：${dir.name}（押すと選び直せます）` : 'この端末のフォルダを1つ選びます');
   const v = await ask('「保存」ボタンを押したときの保存先を決めます。', [{ label: 'やめる', value: null }], { body: box });
-  if (!v) return false;
+  if (!v || (v === 'place' && !await placeGuide())) return false;
   if (v === 'dir') {
     try { await db.putSaveDir(await window.showDirectoryPicker({ mode: 'readwrite' })); } catch (e) { if (e.name !== 'AbortError') { console.error(e); say('フォルダを選べませんでした。'); } return false; }
   }
@@ -1590,7 +1607,7 @@ async function saveFile(title, vids, doc = st.doc) {
       if (title === doc.name) doc.savedAs = name; // この下の markFiled で保存する
       busy(false);
       toast(`「${dir.name}」に保存しました`);
-    } else if (st.saveTo === 'share' && navigator.canShare?.({ files: [file] })) {
+    } else if (['share', 'place'].includes(st.saveTo) && navigator.canShare?.({ files: [file] })) {
       busy(false);
       try { await navigator.share({ files: [file] }); } catch (e) { done = e.name !== 'AbortError' && await offerFile(file); } // 時間がかかると、もう一度押さないと開けないことがある
     } else { busy(false); downloadFile(file); toast('ダウンロードしました'); }
