@@ -482,6 +482,7 @@ svg.ink .find-box.on { fill: #ff8a00; fill-opacity: .55; stroke: #e0262b; stroke
 /* 切り取りと、そのリスト */
 #shelfBtn { position: relative; }
 #shelfBtn .count { position: absolute; right: 0; top: 3px; min-width: 16px; padding: 0 4px; border-radius: 99px; background: var(--accent); color: #fff; font-size: 11px; line-height: 16px; font-weight: 700; }
+#dlgInput.secret { -webkit-text-security: disc; text-align: center; font-size: 24px; letter-spacing: .3em; }
 .pop.away { opacity: 0; pointer-events: none; }
 .shelf-hint { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
 .shelf { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; max-height: min(52vh, 460px); padding: 6px 6px 2px 0; overflow: auto; }

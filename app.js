@@ -51,6 +51,7 @@ function ask(msg, buttons, opt = {}) {
     inp.hidden = !('input' in opt);
     inp.value = opt.input ?? '';
     inp.inputMode = opt.numeric ? 'numeric' : 'text';
+    inp.autocomplete = 'off'; inp.classList.toggle('secret', !!opt.secret); // secret: 打った字を見せない
     const body = $('dlgBody');
     body.textContent = '';
     if (opt.body) body.appendChild(opt.body);
@@ -1603,9 +1604,15 @@ $('mSaveAs').onclick = async () => {
 
 // ---- アプリを人に教える ----
 const APP_URL = 'https://shimakatakensuke.github.io/daihon-note/';
+const SHARE_PIN = '1234'; // むやみに広がらないための目かくし。公開しているプログラムを読めばわかるので、鍵にはならない
 $('mPenTest').onclick = () => { $('menu').hidden = true; penTest(ask); };
 $('mShareApp').onclick = async () => {
   $('menu').hidden = true;
+  for (let msg = '暗証番号を入れてください。'; ; msg = '暗証番号が違います。もう一度入れてください。') {
+    const pin = await ask(msg, [{ label: 'やめる', value: null }, { label: '開く', value: '__input', primary: true }], { input: '', numeric: true, secret: true });
+    if (pin == null) return;
+    if (pin.normalize('NFKC').trim() === SHARE_PIN) break;
+  }
   const box = document.createElement('div'), qr = new Image(), url = document.createElement('p');
   box.className = 'share-app'; qr.src = 'qr.svg'; qr.alt = 'アプリを開くQRコード'; url.textContent = APP_URL;
   box.append(qr, url);
