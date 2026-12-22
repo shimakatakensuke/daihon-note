@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ks_note 取説</title>
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--ink:#1a212c;--sub:#5a6473;--line:#dfe3e9;--soft:#f3f5f8;--blue:#1f63d6}
+*{box-sizing:border-box;min-width:0}html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{margin:0;background:#fff;color:var(--ink);font:17px/1.8 -apple-system,"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Meiryo",sans-serif}
+.wrap{display:grid;grid-template-columns:250px minmax(0,760px);gap:48px;max-width:1120px;margin:0 auto;padding:0 28px}
+nav{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:36px 0}
+nav a{display:block;padding:8px 0;color:var(--ink);text-decoration:none;font-size:15.5px;line-height:1.5;min-height:40px}
+nav a:hover{color:var(--blue)}
+main{padding:32px 0 80px}h1{font-size:30px;line-height:1.35;margin:0 0 6px}.lead{color:var(--sub);margin:0}
+section{padding-top:44px}h2{font-size:24px;line-height:1.4;margin:0 0 14px;padding-bottom:8px;border-bottom:2px solid var(--ink)}
+h3{font-size:18.5px;margin:28px 0 6px}p{margin:10px 0}ol,ul{padding-left:1.5em;margin:10px 0}li{margin:5px 0}
+table{width:100%;border-collapse:collapse;margin:14px 0}th,td{padding:10px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle;line-height:1.65}
+th{width:210px;font-weight:600}th span:last-child{vertical-align:middle}.wide th{width:auto;background:var(--soft)}.wide td:first-child{width:42%}
+.num{font-size:16px}.num th{width:44px;text-align:center;color:var(--blue)}.num td,.num th{padding:6px 8px}
+.i{display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;width:38px;height:34px;margin:0 6px 0 0;border-radius:8px;background:#222833;color:#eef1f5}
+.i.t{font-size:14px;font-weight:600}td .i,p .i,li .i,dd .i{width:32px;height:28px;margin:0 3px}
+.ic{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;display:block}
+.ic-in{display:none}.i.pg{font-size:12px}
+figure{margin:20px 0}img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:10px}figcaption{color:var(--sub);font-size:15px;margin-top:6px}
+.map{position:relative}.map i{position:absolute;transform:translate(-50%,-50%);width:26px;height:26px;border-radius:50%;background:var(--blue);color:#fff;font:700 14px/26px sans-serif;text-align:center;box-shadow:0 0 0 2px #fff}
+.tip{background:#fff7e2;border-radius:10px;padding:12px 16px}dt{font-weight:600;margin-top:16px}dd{margin:2px 0 0}
+@media(max-width:860px){.wrap{display:block;padding:0 20px}nav{position:static;padding:24px 0 0;max-height:none;columns:2}main{padding-top:20px}th{width:150px}.map i{width:20px;height:20px;font-size:11px;line-height:20px}}
+@media print{nav{display:none}.wrap{display:block}tr,figure{break-inside:avoid}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav aria-label="もくじ"><a href="#start">はじめに</a><a href="#screen">画面の見かた</a><a href="#write">書く</a><a href="#marks">Q・番号・記号を置く</a><a href="#select">動かす・切り取る</a><a href="#media">動画と音</a><a href="#pages">ページを探す・足す</a><a href="#tools">Qリスト・電卓・紙の色</a><a href="#save">保存する・人に渡す</a><a href="#move">新しい稿へ書き込みを移す</a><a href="#trouble">困ったとき</a></nav>
+<main>
+<h1>ks_note の使い方</h1>
+<p class="lead">台本やノートに、Apple Pencilで書き込むアプリです。</p>
+<section id="start"><h2>はじめに</h2><h3>iPadのホーム画面に置く</h3>
+<ol><li>Safariでアプリのページを開きます。</li><li>共有ボタンを押して<b>「ホーム画面に追加」</b>を選びます。</li><li>できたアイコンから開くと、画面いっぱいに広く使えます。</li></ol>
+<p>一覧の下に<b>「ネットなしでも使えます」</b>と出たら、次からはネットがなくても開けます。</p>
+<h3>台本を開く</h3>
+<ul><li><b>ファイルから読み込む</b>：台本のPDFや、保存した .ks のファイルを開きます。</li><li><b>フォルダから開く</b>：台本と動画・音を入れたフォルダを選ぶと、まとめてつながります。</li><li><b>ノートを作る</b>：A4の白い紙を作ります。縦か横、無地・罫線・方眼を選べます。</li></ul>
+<h3>書いたら保存する</h3>
+<p>書いたものは、iPadのアプリの中に自動で残ります。ただし、ホーム画面のアイコンを消すと一緒に消えることがあります。区切りごとに <span class="i"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v11M7.5 10.5l4.5 4.5 4.5-4.5M4 15.5v3A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5v-3"/></svg></span> を押して、ファイルにも保存してください。オレンジの点は、まだファイルに保存していない印です。</p></section>
+<section id="screen"><h2>画面の見かた</h2><figure class="map"><img src="manual/main.jpg" width="1094" height="761" alt="台本を開いた画面"><i style="left:1.83%;top:8.94%">1</i><i style="left:12.07%;top:8.94%">2</i><i style="left:28.70%;top:8.94%">3</i><i style="left:40.77%;top:8.94%">4</i><i style="left:51.92%;top:8.94%">5</i><i style="left:64.90%;top:8.94%">6</i><i style="left:73.31%;top:8.94%">7</i><i style="left:78.70%;top:8.94%">8</i><i style="left:86.38%;top:8.94%">9</i><i style="left:96.44%;top:5.26%">10</i><i style="left:91.77%;top:39.42%">11</i></figure>
+<table class="num"><tr><th>1</th><td>台本の一覧に戻る</td></tr><tr><th>2</th><td>書く道具：ペン、マーカー、消しゴム、選ぶ、文字、スクロール</td></tr><tr><th>3</th><td>色（長押しで変えられます）</td></tr><tr><th>4</th><td>太さ（長押しで変えられます）</td></tr><tr><th>5</th><td>切り取り、コピー、貼り付け、削除、切り取ったもののリスト</td></tr><tr><th>6</th><td>いつも使う記号、目次、電卓、カレンダー</td></tr><tr><th>7</th><td>ファイルに保存</td></tr><tr><th>8</th><td>元に戻す、やり直す</td></tr><tr><th>9</th><td>言葉を探す、ページ一覧、ページ番号で移動</td></tr><tr><th>10</th><td>ヘルプ、メニュー</td></tr><tr><th>11</th><td>台本へドラッグして置く記号</td></tr></table>
+<p class="tip"><span class="i"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.3 9.4a2.8 2.8 0 1 1 4 2.6c-.9.45-1.3 1-1.3 1.9M12 17h.01"/></svg></span> の「アイコンの名前を出す」にチェックを入れると、アイコンにペンを近づけたときに名前と一言の説明が出ます。近づけても出ないiPadとペンでは、押したときに少しの間だけ画面の下に出ます。</p></section>
+<section id="write"><h2>書く</h2><p>はじめは、<b>ペンで書き、指でページを動かす</b>設定です。指2本で拡大・縮小、指で2回たたくと元に戻ります。</p>
+<table><tr><th><span class="i"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1.2-4.6L16.6 4a1.8 1.8 0 0 1 2.6 0l.8.8a1.8 1.8 0 0 1 0 2.6L8.6 18.8z"/><path d="M14.5 6.2l3.3 3.3"/></svg></span><span>ペン</span></th><td>台本に書きます。</td></tr><tr><th><span class="i"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l7.5-7.5 4 4L13 15"/><path d="M9 11l4 4-2.2 2.2H6.8V13.2z"/><path d="M3 21h18" stroke-width="3.2"/></svg></span><span>マーカー</span></th><td>半透明の太い線を引きます。</td></tr><tr><th><span class="i"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 19.5L3.8 14.8a1.6 1.6 0 0 1 0-2.3l8.7-8.7a1.6 1.6 0 0 1 2.3 0l5 5a1.6 1.6 0 0 1 0 2.3l-8.4 8.4z"/><path d="M8.3 8l7.7 7.7M8 20h13"/></svg></span><span>消しゴム</span></th><td>線は、こすった所だけ消えます。番号と文字は、触れると1つずつ消えます。大きな写真は消えないので、選んでから削除します。</td></tr><tr><th><span class="i"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7V4.5h14V7M12 4.5V19.5M9 19.5h6"/></svg></span><span>文字</span></th><td>押した所に、キーボードで文字を打ちます。</td></tr><tr><th><span class="i"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 12.5V6a1.5 1.5 0 0 1 3 0v5V4.5a1.5 1.5 0 0 1 3 0V11V6a1.5 1.5 0 0 1 3 0v8.5c0 4-2.3 6.5-5.8 6.5-3 0-4.3-1.4-5.7-3.8L3.7 14a1.5 1.5 0 0 1 2.5-1.7L8 14.5"/></svg></span><span>スクロール</span></th><td>ペンでもページを動かせます。</td></tr></table>
+<h3>きれいな図形にする</h3>
+<p>円・だ円・四角・直線を描いて、<b>ペンを離さずに約0.5秒止める</b>と、形が整います。円と四角は、止めて強く押すと早く整います。</p>
+<h3>色と太さを変える</h3>
+<p>色のボタンも太さのボタンも、<b>長押し</b>すると中身を変えられます。何かを選んでいるときに色を押すと、選んだものの色が変わります。</p></section>
+<section id="marks"><h2>Q・番号・記号を置く</h2><p>右の列から<b>台本へドラッグ</b>すると置けます。列が見えないときは <span class="i"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z"/></svg></span> を押します。</p>
+<table><tr><th><span class="i t">Q</span><span>Q</span></th><td>上から順にQ1、Q2…と番号が付きます。間に入れたり、動かしたり、消したりすると、自動で振り直します。</td></tr><tr><th><span class="i t">Q1.5</span><span>小数点のQ</span></th><td>すぐ前のQに合わせて、Q1.1〜Q1.9から選べます。前のQの番号が変わると、整数の部分だけ一緒に変わります。選んでからもう一度軽く押すと、選び直せます。</td></tr><tr><th><span class="i t">1</span><span>番号</span></th><td>1、2、3…と順番に付きます。Qとは別に数えます。</td></tr><tr><th><span class="i"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" fill="currentColor" fill-opacity=".25" stroke-width="2.4"/><path d="M8 9.5h5M10.5 9.5v5.5M14.5 11.5h3M16 11.5V15"/></svg></span><span>囲み</span></th><td>言葉や数字の上に置くと、大きさを合わせて囲み、中を半透明に塗ります。</td></tr><tr><th><span class="i"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9l5 3-5 3z" fill="currentColor"/></svg></span><span>動画</span></th><td>動画のファイルか、YouTubeなどのリンクを置きます。</td></tr><tr><th><span class="i"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="M4 17l5-4 3 2.5 4-4 4.5 4"/></svg></span><span>静止画</span></th><td>写真や画面の写しを置きます。</td></tr><tr><th><span class="i"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5.5l10-2V16"/><circle cx="6.5" cy="18" r="2.5" fill="currentColor"/><circle cx="16.5" cy="16" r="2.5" fill="currentColor"/></svg></span><span>音</span></th><td>音楽や効果音を置きます。</td></tr><tr><th><span class="i"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3.3-3.3a4 4 0 0 0-5.7-5.7L12 6.3"/><path d="M14 10a4 4 0 0 0-5.7 0L5 13.3A4 4 0 0 0 10.7 19l1.3-1.3"/></svg></span><span>リンク</span></th><td>押すとネットのページが開くボタンを置きます。</td></tr></table>
+<h3>自分の記号を登録する</h3>
+<p>列の上の<b>「＋ 登録」</b>を押して、枠の中に手で書きます。登録した記号は、どの台本でも使えます。−と＋で、次に置く大きさを変えられます。</p></section>
+<section id="select"><h2>動かす・切り取る</h2><p>置いた番号・文字・動画などは、<b>ペンのままドラッグ</b>で動かせます。線は <span class="i"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M12 4h3M19 4.6V8M4 12v3M8 19H5.5A1.5 1.5 0 0 1 4 18" /><path d="M11 10.5l9.5 3.6-4.2 1.8-1.8 4.3z" fill="currentColor"/></svg></span> で囲むか、軽く押して選びます。</p>
+<ul><li>枠の<b>右下の丸</b>：大きさを変えます。</li><li>枠の<b>上の青い矢印</b>：ドラッグで回します。軽く押すと90度回ります。</li><li><b>左下の鍵</b>（動画・音・画像）：押すと動かなくなり、上から書き込めます。</li></ul>
+<table><tr><th><span class="i"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6.5" cy="18" r="2.6"/><circle cx="17.5" cy="18" r="2.6"/><path d="M8 15.8L16.5 3.5M16 15.8L7.5 3.5"/></svg></span><span>切り取る</span></th><td>選んだものを消して、リストに残します。</td></tr><tr><th><span class="i"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="11.5" height="12" rx="1.8"/><path d="M15.5 5.5V5A1.5 1.5 0 0 0 14 3.5H5.5A1.5 1.5 0 0 0 4 5v9.5A1.5 1.5 0 0 0 5.5 16"/></svg></span><span>コピー</span></th><td>選んだものを覚えます。</td></tr><tr><th><span class="i"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5H6.5A1.5 1.5 0 0 0 5 6.5v12.5A1.5 1.5 0 0 0 6.5 20.5h11A1.5 1.5 0 0 0 19 19V6.5A1.5 1.5 0 0 0 17.5 5H15"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M12 10v7M9 14.3l3 3 3-3"/></svg></span><span>貼り付け</span></th><td>今見ているページに置きます。</td></tr><tr><th><span class="i"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16M9 6.5V4h6v2.5M6 6.5l1 14h10l1-14M10 10.5v6M14 10.5v6"/></svg></span><span>削除</span></th><td>選んだものを消します。リストには残りません。</td></tr><tr><th><span class="i"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 6h11.5M8.5 12h11.5M8.5 18h11.5M4 6h.01M4 12h.01M4 18h.01"/></svg></span><span>リスト</span></th><td>切り取ったものを、ページへドラッグするか軽く押すと、何度でも置けます。台本ごとに、新しい順で50件まで残ります。</td></tr></table></section>
+<section id="media"><h2>動画と音</h2><ul><li>再生の丸を押すと、置いた場所と大きさのまま再生します。絵を押すと一時停止します。</li><li>丸を<b>長押し</b>すると、始まりと終わりの位置を決められます。</li><li>動画は、一時停止してカメラのボタンを押すと、台本の絵をその場面に替えられます。</li></ul>
+<p>動画と音は、アプリを開き直したら選び直しが必要です。<b>台本と動画・音を同じフォルダに入れて「フォルダから開く」</b>のが、いちばん簡単です。選び直したくないときは、メニューの「動画・音をアプリの中にもコピーする」にチェックを入れます。</p></section>
+<section id="pages"><h2>ページを探す・足す</h2><table><tr><th><span class="i pg">1/3</span><span>ページ番号</span></th><td>台本に印刷された番号を入れて飛びます。</td></tr><tr><th><span class="i"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></span><span>言葉を探す</span></th><td>台本の文字、打った文字、Qなどを探します。手書きは探せません。</td></tr><tr><th><span class="i"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3.5h11v17L12 16.5l-5.5 4z"/></svg></span><span>目次</span></th><td>タイトルとページを入れておくと、押すだけで飛べます。</td></tr><tr><th><span class="i"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1"/></svg></span><span>ページ一覧</span></th><td>ドラッグで順番を入れ替えます。指のときは、長押ししてからドラッグします。</td></tr></table>
+<p>ページを足すときは、メニューの「ノートのページを足す」か「画像・PDFをページとして足す」を使います。</p></section>
+<section id="tools"><h2>Qリスト・電卓・紙の色</h2><ul><li><b>Qリスト</b>（メニュー）：Qとその近くの言葉を表にします。表は直せて、コピーや、表計算で開けるファイル（CSV）への保存もできます。</li><li><b>電卓</b> <span class="i"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8.5 7h7M8.5 11.5h.01M12 11.5h.01M15.5 11.5h.01M8.5 14.5h.01M12 14.5h.01M15.5 14.5h.01M8.5 17.5h.01M12 17.5h.01M15.5 17.5h.01"/></svg></span>：答えの数字を台本へドラッグすると、文字になります。</li><li><b>カレンダー</b> <span class="i"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 17.3h.01M12 17.3h.01" stroke-width="2.6"/></svg></span>：日付を台本へドラッグすると、文字になります。</li><li><b>紙の色</b>（メニュー）：白・アイボリー・黒。暗い本番中は、黒が見やすいです。変わるのは画面だけで、書き出すPDFの色は変わりません。</li></ul></section>
+<section id="save"><h2>保存する・人に渡す</h2><table class="wide"><tr><th>やりたいこと</th><th>使うもの</th></tr>
+<tr><td>続きをあとで書く、念のため残す</td><td><span class="i"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v11M7.5 10.5l4.5 4.5 4.5-4.5M4 15.5v3A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5v-3"/></svg></span> 保存（台本と書き込みが1つの .ks のファイルになります）</td></tr>
+<tr><td>同じアプリを使う人に渡す</td><td>保存した .ks のファイル。受け取った人も書き込みを直せます</td></tr>
+<tr><td>動画と音も一緒に渡す</td><td>メニューの「台本・動画・音をまとめて zip で書き出す」</td></tr>
+<tr><td>アプリを持っていない人に見せる</td><td>メニューの「PDFで書き出す」→「焼き込んだPDF」</td></tr></table>
+<p>.ks のファイルに、動画と音の中身は入りません。別の端末とは自動でそろわないので、渡すときはファイルを送ってください。</p><p>アプリそのものを教えるときは、メニューの「このアプリを人に教える」を使います。暗証番号を入れると、QRコードが出ます。</p></section>
+<section id="move"><h2>新しい稿へ書き込みを移す</h2><ol><li>古い稿を開いて、メニューの<b>「新しい稿へ移す」</b>から新しいPDFを選びます。</li><li>左に古い稿、右に新しい稿が並びます。ページの組み合わせが違うときは、まん中の数字を直します。</li><li><b>「要確認を順に見る」</b>を押して、1か所ずつ確かめます。絵を押しても、大きく見比べられます。</li><li>よければ「この内容で移す」を押します。古い稿は、メニューの「版の履歴」に残ります。</li></ol>
+<figure><img src="manual/move.jpg" width="1094" height="761" loading="lazy" alt="古い稿と新しい稿を並べた画面"><figcaption>黄色の点線は、確かめてほしい所です。</figcaption></figure>
+<figure><img src="manual/check.jpg" width="1094" height="761" loading="lazy" alt="書き込みを1か所ずつ大きく見比べる画面"><figcaption>上が古い稿、下が新しい稿です。下の台本の置きたい所を軽く押すと、書き込みがそこへ動きます。</figcaption></figure>
+<p class="tip">アプリは、ページの見た目を比べて移しています。内容が大きく変わったページは、場所がずれることがあります。<b>「要確認」が付いていない所も、大事な書き込みは一度見てください。</b></p></section>
+<section id="trouble"><h2>困ったとき</h2><dl>
+<dt>消してしまった、間違えた</dt><dd><span class="i"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 4.5L3.5 9.5l5 5"/><path d="M4 9.5h10.5a5.5 5.5 0 0 1 0 11H9"/></svg></span> を押すか、指で2回たたきます。</dd>
+<dt>指で書けない</dt><dd>メニューの「指では描かない」のチェックを外します。</dd>
+<dt>選べない、動かせない</dt><dd>鍵がかかっているかもしれません。左下の鍵を押すと外れます。</dd>
+<dt>動画や音が再生できない</dt><dd>メニューの「動画・音のフォルダを選ぶ」で、入っているフォルダを選び直します。</dd>
+<dt>マーカーや文字の色がいつもと違う</dt><dd>メニューの「紙の色」が黒になっていないか見てください。</dd>
+<dt>アプリが新しくならない</dt><dd>ネットにつないで、アプリを完全に閉じてから開き直します。今の番号は、一覧の下に出ています。</dd>
+</dl></section>
+</main>
+</div>
+</body>
+</html>

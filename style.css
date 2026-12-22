@@ -524,3 +524,27 @@ svg.ink .find-box.on { fill: #ff8a00; fill-opacity: .55; stroke: #e0262b; stroke
   .bar.tools .btn.icon.big { width: 42px; }
   .bar.tools .swatch { width: 29px; height: 29px; }
 }
+
+/* ヘルプ */
+#manual { z-index: 40; background: #fff; }
+.manual-box { flex: 1; min-height: 0; }
+.manual-box iframe { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
+.pop .help-check { display: flex; justify-content: flex-start; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+.pop .help-check input { width: 24px; height: 24px; margin: 0; accent-color: var(--accent); }
+.tip { position: fixed; z-index: 70; max-width: 260px; padding: 7px 12px; border-radius: 9px; background: #f4f6f9; color: #14181f; box-shadow: 0 4px 18px rgba(0,0,0,.45); pointer-events: none; line-height: 1.35; }
+.tip b { display: block; font-size: 15px; }
+.tip small { display: block; font-size: 13px; color: #4a5361; }
+.tips .bar button:disabled { pointer-events: none; }
+.bar.tools { padding-right: 90px; }
+.bar.tools:has(#fullBtn:not([hidden])) { padding-right: 128px; }
+@media (min-width: 1160px) and (max-width: 1300px) {
+  .bar.tools { padding-right: 78px; }
+  .bar.tools:has(#fullBtn:not([hidden])) { padding-right: 110px; }
+}
+/* 全画面のボタンも出ているとき（iPad の Safari で開いたとき）は、もう少し詰める */
+@media (min-width: 1160px) and (max-width: 1300px) {
+  .bar.tools:has(#fullBtn:not([hidden])) .btn.icon.big { width: 36px; }
+  .bar.tools:has(#fullBtn:not([hidden])) .width { width: 26px; }
+  .bar.tools:has(#fullBtn:not([hidden])) .page-ind { min-width: 46px; padding: 0 4px; }
+  .bar.tools:has(#fullBtn:not([hidden])) .swatch { width: 28px; height: 28px; }
+}

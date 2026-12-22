@@ -9,6 +9,7 @@ import { initPalette, recolorPalette } from './palette.js';
 import { openOverview, closeOverview } from './overview.js';
 import * as cue from './q.js';
 import * as shelf from './shelf.js';
+import { openHelp, setTips } from './help.js';
 import { openCompare, destOf } from './compare.js';
 import { initCalc, floatWin, quick } from './calc.js';
 import { initToc, moveToc } from './toc.js';
@@ -39,7 +40,7 @@ const st = {
   ws: {}, wis: {}, // 太さの3つのボタンの中身と、選んでいるもの（道具ごと）
   get color() { return this.hues[this.tool === 'hl' ? 'hl' : 'pen']; },
   set color(c) { this.hues[this.tool === 'hl' ? 'hl' : 'pen'] = c; },
-  paperCol: 'white', penOnly: true, palOpen: true, copyMedia: false, clip: null,
+  paperCol: 'white', penOnly: true, palOpen: true, copyMedia: false, tips: false, clip: null,
   sel: null, undo: [], redo: [], pageEls: [],
 };
 
@@ -95,11 +96,11 @@ function loadPrefs() {
       st.wis[k] = [0, 1, 2].includes(p.wis?.[k]) ? p.wis[k] : [0, 1, 2].includes(p.wi) ? p.wi : 1;
     }
     st.saveTo = ['share', 'dl', 'dir'].includes(p.saveTo) ? p.saveTo : null;
-    Object.assign(st, { tool: WIDTHS[p.tool] || ['select', 'hand'].includes(p.tool) ? p.tool : 'pen', penOnly: p.penOnly ?? true, palOpen: p.palOpen ?? true, copyMedia: p.copyMedia === true, paperCol: LOOKS.includes(p.paperCol) ? p.paperCol : 'white' });
+    Object.assign(st, { tool: WIDTHS[p.tool] || ['select', 'hand'].includes(p.tool) ? p.tool : 'pen', penOnly: p.penOnly ?? true, palOpen: p.palOpen ?? true, copyMedia: p.copyMedia === true, tips: p.tips === true, paperCol: LOOKS.includes(p.paperCol) ? p.paperCol : 'white' });
   }
 }
 function savePrefs() {
-  try { localStorage.setItem('daihon-prefs', JSON.stringify({ tool: st.tool, cols: st.cols, hues: st.hues, ws: st.ws, wis: st.wis, penOnly: st.penOnly, palOpen: st.palOpen, copyMedia: st.copyMedia, saveTo: st.saveTo, paperCol: st.paperCol })); } catch (e) { /* 使えない環境 */ }
+  try { localStorage.setItem('daihon-prefs', JSON.stringify({ tool: st.tool, cols: st.cols, hues: st.hues, ws: st.ws, wis: st.wis, penOnly: st.penOnly, palOpen: st.palOpen, copyMedia: st.copyMedia, saveTo: st.saveTo, paperCol: st.paperCol, tips: st.tips })); } catch (e) { /* 使えない環境 */ }
 }
 
 // ---- ファイルに保存していない書き込み ----
@@ -984,6 +985,10 @@ shelf.init({
     addItems(at.i, list);
   },
 });
+for (const id of ['helpBtn', 'homeHelp']) $(id).onclick = () => {
+  closeTextEdit(); $('menu').hidden = true;
+  openHelp($(id), { openPop, closePop, say, busy, tips: () => st.tips, setTips(v) { st.tips = v; setTips(v); savePrefs(); } });
+};
 $('shelfBtn').onclick = () => { closeTextEdit(); shelf.show(); };
 $('selPaste').onclick = () => {
   if (!st.clip) return;
@@ -3267,7 +3272,7 @@ const calc = initCalc(wordDrop);
 const cal = initCalendar(wordDrop);
 
 // ---------------- 起動 ----------------
-loadPrefs();
+loadPrefs(); setTips(st.tips);
 setPaper(st.paperCol);
 initPalette({
   ask,
