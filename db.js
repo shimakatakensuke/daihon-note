@@ -57,6 +57,7 @@ export async function deleteDoc(doc) {
     await tx('pdfs', 'readwrite', s => { s.delete(v.vid); });
     await tx('notes', 'readwrite', s => { s.delete(v.vid); s.delete(READ + v.vid); });
   }
+  await tx('notes', 'readwrite', s => { s.delete(SHELF + doc.id); });
   await tx('docs', 'readwrite', s => { s.delete(doc.id); });
 }
 
@@ -78,6 +79,11 @@ export async function putPdfNotes(vid, buf, notes) {
     t.onerror = t.onabort = () => reject(t.error);
   });
 }
+
+// 切り取ったもののリスト（台本ごと。どの版からも使える）
+const SHELF = '__shelf:';
+export const getShelf = async id => (await tx('notes', 'readonly', s => req(s.get(SHELF + id)))) || [];
+export const putShelf = (id, list) => tx('notes', 'readwrite', s => { s.put(list, SHELF + id); });
 
 // いつも使う記号（全部の台本で共通）
 const SYMBOLS = '__symbols';
@@ -109,8 +115,9 @@ export const getMedia = async id => held.get(id) || tx('pdfs', 'readonly', s => 
 const mediaKeys = async () => (await tx('pdfs', 'readonly', s => req(s.getAllKeys()))).filter(k => String(k).startsWith(MEDIA));
 async function usedKeys() {
   const used = new Set();
-  for (const d of await listDocs()) for (const v of d.versions) {
-    for (const list of Object.values((await getNotes(v.vid)).pages)) for (const it of list) if (it.f) used.add(MEDIA + it.f);
+  for (const d of await listDocs()) {
+    for (const v of d.versions) for (const list of Object.values((await getNotes(v.vid)).pages)) for (const it of list) if (it.f) used.add(MEDIA + it.f);
+    for (const e of await getShelf(d.id)) for (const it of e.items) if (it.f) used.add(MEDIA + it.f);
   }
   return used;
 }

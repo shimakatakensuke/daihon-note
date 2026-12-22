@@ -8,6 +8,8 @@ import { cleanShape } from './shapes.js';
 import { initPalette, recolorPalette } from './palette.js';
 import { openOverview, closeOverview } from './overview.js';
 import * as cue from './q.js';
+import * as shelf from './shelf.js';
+import { openCompare, destOf } from './compare.js';
 import { initCalc, floatWin, quick } from './calc.js';
 import { initToc, moveToc } from './toc.js';
 import { LOOKS, paint } from './paper.js';
@@ -429,6 +431,7 @@ async function openDoc(id, vid, focus) {
       if (i % 20 === 0) busy(null, 0.2 + 0.7 * i / pdf.numPages);
     }
     await loadMediaUrls();
+    await shelf.load(doc.id);
     st.notes.order = fullOrder(st.notes.order, pdf.numPages);
     st.notes.ins = (st.notes.ins || []).filter(i => i < pdf.numPages);
     if (vid) await db.putDoc(doc);
@@ -728,7 +731,7 @@ function updateToolbar() {
     b.classList.toggle('on', st.wis[wk] === k);
     b.firstElementChild.style.setProperty('--s', `${Math.max(2, Math.min(28, st.ws[wk][k] * (wk === 'pen' ? 2.2 : wk === 'text' ? 0.6 : 0.9))).toFixed(1)}px`);
   });
-  $('selCopy').disabled = $('selDelete').disabled = !st.sel;
+  $('selCut').disabled = $('selCopy').disabled = $('selDelete').disabled = !st.sel;
   $('selPaste').disabled = !st.clip;
   $('palette').hidden = !st.palOpen;
   $('palBtn').classList.toggle('on', st.palOpen);
@@ -949,14 +952,42 @@ $('selCopy').onclick = () => {
   st.clip = { items: ink.clone(selItems()), vid: st.ver.vid, page: st.sel.page, n: 0 };
   updateToolbar();
 };
-$('selPaste').onclick = () => {
-  if (!st.clip) return;
-  const i = currentPage(), s = st.sizes[i], gs = new Map();
-  const list = ink.clone(st.clip.items);
-  for (const it of list) {
+// 切り取る：ページから消して、リストに残す。続けて「貼り付け」でも置ける
+$('selCut').onclick = () => {
+  if (!st.sel) return;
+  const list = ink.clone(selItems());
+  st.clip = { items: list, vid: st.ver.vid, page: -1, n: 0 };
+  shelf.add(list, pLabel(st.sel.page)).catch(err => { console.error(err); say('切り取りリストに保存できませんでした。「元に戻す」で戻せます。'); });
+  $('selDelete').onclick();
+};
+// 別のものとして置けるように、番号を付け直した写し
+function copyOf(list) {
+  const gs = new Map(), out = ink.clone(list);
+  for (const it of out) {
     it.id = db.uid();
     if (it.g) { if (!gs.has(it.g)) gs.set(it.g, db.uid()); it.g = gs.get(it.g); }
   }
+  return out;
+}
+shelf.init({
+  btn: $('shelfBtn'),
+  open: (...nodes) => openPop($('shelfBtn'), '切り取ったもの', ...nodes),
+  close: closePop,
+  scale: () => pageScale(currentPage()),
+  put(src, to) { // to: 離した所。なければ、いま見えている所の真ん中
+    const at = to ? dropAt(to.x, to.y) : (() => { const i = currentPage(), [x, y] = viewCenter(i); return { i, x, y }; })();
+    if (!at) return;
+    closeTextEdit();
+    const list = copyOf(src), b = ink.unionBox(list), [dx, dy] = keepIn(at.i, b, at.x - b.x - b.w / 2, at.y - b.y - b.h / 2);
+    for (const it of list) ink.moveItem(it, dx, dy);
+    addItems(at.i, list);
+  },
+});
+$('shelfBtn').onclick = () => { closeTextEdit(); shelf.show(); };
+$('selPaste').onclick = () => {
+  if (!st.clip) return;
+  const i = currentPage(), s = st.sizes[i];
+  const list = copyOf(st.clip.items);
   // 別のページなら同じ場所、同じページなら少しずらす。見えない場所になるときは画面の真ん中に置く
   const b = ink.unionBox(list);
   let dx = 0, dy = 0;
@@ -1695,21 +1726,28 @@ async function computeShifts(row, newPdf, cache) {
   const A = await gray(st.pdf, 'o', row.oi, cache);
   const B = await gray(newPdf, 'n', row.target, cache);
   row.groups = mig.pageShifts(A, B, row.items);
-  row.warn = row.groups.some(g => g.warn) || (row.sim != null && row.sim < 0.45);
+  row.low = row.sim != null && row.sim < 0.45; // ページの見た目が大きく違う
+  rowWarn(row);
+}
+// まだ確かめていない、自信のない所が残っているか
+function rowWarn(row) {
+  row.warn = (row.groups || []).some(g => (g.warn || row.low) && !g.ok && !g.cut);
 }
 
 function movedItems(row) {
-  const out = [];
-  const warnBoxes = [];
+  const out = [], warnBoxes = [], away = []; // away: 別のページへ移すもの [{ to, items, box }]
   for (const g of row.groups || []) {
+    if (g.cut) continue;
+    const to = destOf(row, g), list = [], box = { x: g.box.x + g.dx, y: g.box.y + g.dy, w: g.box.w, h: g.box.h }, warn = g.warn && !g.ok;
     for (const it of g.items) {
       const c = ink.clone([it])[0];
       ink.moveItem(c, g.dx, g.dy);
-      out.push(c);
+      list.push(c);
     }
-    if (g.warn) warnBoxes.push({ x: g.box.x + g.dx, y: g.box.y + g.dy, w: g.box.w, h: g.box.h });
+    if (to !== row.target) away.push({ to, items: list, box: warn ? box : null });
+    else { out.push(...list); if (warn) warnBoxes.push(box); }
   }
-  return { out, warnBoxes };
+  return { out, warnBoxes, away };
 }
 
 function openReview() {
@@ -1737,11 +1775,22 @@ function openReview() {
       row.manual = row.target !== row.auto;
       if (row.target >= 0) { busy('位置を合わせています…', 0.5); await computeShifts(row, rv.newPdf, rv.grayCache); busy(false); }
       else row.groups = null;
-      if (row.manual) row.warn = row.groups?.some(g => g.warn) || false;
+      if (row.manual) { row.low = false; rowWarn(row); }
       fillRow(r, true);
       summary();
     };
     r._row = row;
+    // 絵を押すと、押した所にいちばん近い書き込みから、大きく見比べる
+    for (const [sel, side] of [['.rv-thumb.old', 'old'], ['.rv-thumb.new', 'new']]) r.querySelector(sel).onclick = async e => {
+      if (row.target < 0) { say(row.ins ? 'あとから入れたページなので、そのまま引き継ぎます。' : '移す先がありません。まん中の枠に、新しい稿の何枚目かを入れると見比べられます。'); return; }
+      const s = side === 'old' ? st.sizes[row.oi] : (await rv.newPdf.getPage(row.target + 1)).getViewport({ scale: 1 }), w = s.w || s.width, h = s.h || s.height;
+      const q = e.currentTarget?.getBoundingClientRect() || r.querySelector(sel).getBoundingClientRect(), k = Math.min(q.width / w, q.height / h);
+      const x = (e.clientX - q.left - (q.width - w * k) / 2) / k, y = (e.clientY - q.top - (q.height - h * k) / 2) / k;
+      const steps = checkSteps(), d = v => { const b = v.g.box, [dx, dy] = side === 'new' ? [v.g.dx, v.g.dy] : [0, 0]; return Math.hypot(Math.max(0, b.x + dx - x, x - b.x - b.w - dx), Math.max(0, b.y + dy - y, y - b.y - b.h - dy)); };
+      let best = -1;
+      steps.forEach((v, i) => { if (v.row === row && (best < 0 || d(v) < d(steps[best]))) best = i; });
+      if (best >= 0) startCheck(steps, best);
+    };
     list.appendChild(r);
     rowStatus(row);
     rv.io.observe(r);
@@ -1758,8 +1807,9 @@ function rowStatus(row) {
   chip.className = 'chip' + (none ? ' none' : row.warn ? ' warn' : '');
   chip.textContent = keep ? '入れたページ' : none ? '移す先なし' : row.warn ? '要確認' : row.manual ? '手で指定' : '自動';
   r.querySelector('.tcap').textContent = keep ? 'そのまま引き継ぐ' : none ? (rv && $('rvAppend').checked ? '最後に付ける' : '移さない') : `新しい稿 ${row.target + 1}枚目`;
-  const moved = (row.groups || []).filter(g => Math.hypot(g.dx, g.dy) > 2).length;
-  r.querySelector('.why').textContent = none ? '' : [moved ? `位置を合わせた ${moved} か所` : '', row.warn ? '枠の中を確認' : ''].filter(Boolean).join('・');
+  const moved = (row.groups || []).filter(g => !g.cut && Math.hypot(g.dx, g.dy) > 2).length;
+  const cuts = (row.groups || []).filter(g => g.cut).length, gone = (row.groups || []).filter(g => !g.cut && destOf(row, g) !== row.target).length;
+  r.querySelector('.why').textContent = none ? '' : [moved ? `位置を合わせた ${moved} か所` : '', gone ? `別のページへ ${gone} か所` : '', cuts ? `切り取り ${cuts} か所` : '', row.warn ? '枠の中を確認' : ''].filter(Boolean).join('・');
   r.hidden = $('rvOnlyWarn').checked && !none && !row.warn;
 }
 
@@ -1769,7 +1819,48 @@ function summary() {
   const warn = rv.rows.filter(r => r.target >= 0 && r.warn).length;
   $('rvSummary').innerHTML = `<span>書き込みのあるページ <b>${n - kept}</b></span>${kept ? `<span>入れたページ <b>${kept}</b></span>` : ''}<span>自動で移せる <b>${n - none - warn - kept}</b></span><span style="color:var(--warn)">要確認 <b>${warn}</b></span><span style="color:#ff8a8e">移す先なし <b>${none}</b></span><span style="color:var(--muted)">古い稿 ${st.pdf.numPages}ページ → 新しい稿 ${rv.newPdf.numPages}ページ</span>`;
   rv.rows.forEach(rowStatus);
+  const left = checkSteps(true).length;
+  $('rvCheck').hidden = !left;
+  $('rvCheck').textContent = `要確認を順に見る（${left}か所）`;
 }
+// 見比べる順番：ページの順、ページの中は上から
+function checkSteps(only) {
+  return rv.rows.filter(r => r.target >= 0).flatMap(row => [...(row.groups || [])].sort((a, b) => a.box.y - b.box.y).filter(g => !only || ((g.warn || row.low) && !g.ok && !g.cut)).map(g => ({ row, g })));
+}
+function startCheck(steps, at) {
+  const pages = new Map(), edited = new Set();
+  openCompare({
+    nNew: rv.newPdf.numPages,
+    oldName: row => `${posOf(row.oi) + 1}枚目`,
+    ink: row => row.items,
+    page(side, i) { // 大きくしても読めるように細かく描く。直前の数ページだけ覚えておく
+      const key = side + i, old = pages.get(key);
+      if (old) { pages.delete(key); pages.set(key, old); return old; }
+      const p = (async () => {
+        const page = await (side === 'old' ? st.pdf : rv.newPdf).getPage(i + 1), { width: w, height: h } = page.getViewport({ scale: 1 });
+        return { w, h, canvas: await renderPage(page, document.createElement('canvas'), Math.min(4, Math.sqrt(7e6 / (w * h))), side === 'old' ? !st.ver.hide : true) };
+      })();
+      pages.set(key, p);
+      p.catch(() => pages.delete(key));
+      while (pages.size > 4) { const [k, v] = pages.entries().next().value; pages.delete(k); v.then(o => { if (!o.canvas.isConnected) o.canvas.width = o.canvas.height = 0; }).catch(() => {}); }
+      return p;
+    },
+    async shift(row, g, to) {
+      const r = mig.findShift(await gray(st.pdf, 'o', row.oi, rv.grayCache), await gray(rv.newPdf, 'n', to, rv.grayCache), g.box);
+      return r && r.score >= 0.55 ? [r.dx, r.dy] : [0, 0];
+    },
+    changed(row) { edited.add(row); rowWarn(row); },
+    busy: on => (on ? busy('ページを描いています…', 0.5) : busy(false)),
+    toast: t => toast(t, 1500),
+    close() {
+      for (const p of pages.values()) p.then(o => { o.canvas.width = o.canvas.height = 0; }).catch(() => {});
+      if (!rv) return;
+      for (const row of edited) fillRow(row.el, true).catch(console.error);
+      summary();
+    },
+  }, steps, at);
+}
+$('rvCheck').onclick = () => { const s = checkSteps(true); if (s.length) startCheck(s, 0); };
 
 async function thumb(pdf, key, i) {
   const k = key + i;
@@ -1820,11 +1911,16 @@ $('rvApply').onclick = async () => {
     busy('新しい版を作っています…', 0.1);
     const pages = {};
     const warn = {};
-    const orphans = [];
+    const orphans = [], cuts = [];
     for (const row of rv.rows) {
       if (row.target >= 0) {
-        const { out, warnBoxes } = movedItems(row);
+        const { out, warnBoxes, away } = movedItems(row);
         for (const it of out) it.id = db.uid();
+        for (const v of away) {
+          (pages[v.to] ||= []).push(...v.items.map(it => ({ ...it, id: db.uid() })));
+          if (v.box) (warn[v.to] ||= []).push(v.box);
+        }
+        for (const g of row.groups || []) if (g.cut) cuts.push({ items: g.items, from: `前の稿 ${pLabel(row.oi)}` });
         (pages[row.target] ||= []).push(...out);
         // ページの中身が大きく変わっているときは、書き込み全体を枠で囲んで知らせる
         if (row.warn && !warnBoxes.length && out.length) warnBoxes.push(ink.unionBox(out));
@@ -1867,11 +1963,12 @@ $('rvApply').onclick = async () => {
     st.doc.current = vid;
     touched(st.doc);
     await db.putDoc(st.doc);
+    if (cuts.length) await shelf.addAll(cuts);
     const nWarn = Object.values(warn).reduce((a, b) => a + b.length, 0);
     rv.io?.disconnect(); rv.newPdf.destroy(); rv = null;
     busy(false);
     await openDoc(st.doc.id);
-    say(`新しい稿に書き込みを移しました。${nWarn ? `\nオレンジの点線の枠（${nWarn} か所）は位置が合っているか確かめてください。書き込みを直すか「選択」で動かすと枠は消えます。` : ''}${ins.length ? `\nあとから入れたページ（${ins.length} ページ）も引き継ぎました。` : ''}${moved.near ? `\n目次の ${moved.near} 項目は、元のページが新しい稿にないので、すぐ前のページに付けました。` : ''}${extra.length ? `\n移す先がなかった ${extra.length} ページは最後に付けました。` : ''}\n前の版はメニューの「版の履歴」から見られます。`);
+    say(`新しい稿に書き込みを移しました。${nWarn ? `\nオレンジの点線の枠（${nWarn} か所）は位置が合っているか確かめてください。書き込みを直すか「選択」で動かすと枠は消えます。` : ''}${cuts.length ? `\n切り取った ${cuts.length} か所は、上の帯の切り取りリストから置けます。` : ''}${ins.length ? `\nあとから入れたページ（${ins.length} ページ）も引き継ぎました。` : ''}${moved.near ? `\n目次の ${moved.near} 項目は、元のページが新しい稿にないので、すぐ前のページに付けました。` : ''}${extra.length ? `\n移す先がなかった ${extra.length} ページは最後に付けました。` : ''}\n前の版はメニューの「版の履歴」から見られます。`);
   } catch (err) {
     busy(false);
     console.error(err);
