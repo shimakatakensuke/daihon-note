@@ -2,7 +2,7 @@
 // 記号: { id, w, h, lines:[[x0,y0,x1,y1,...]], lw:[線ごとの太さ] }  いちばん長い辺を 1 とした大きさ。lw がない古い記号は、ペンの太さで置く
 import * as db from './db.js';
 import { el, pathD } from './ink.js';
-import { cleanShape } from './shapes.js';
+import { cleanShape, aimLine } from './shapes.js';
 import { Trail } from './stroke.js';
 
 const $ = id => document.getElementById(id);
@@ -127,17 +127,24 @@ async function openPad() {
     pad.textContent = '';
     (cur ? [...lines, cur.p] : lines).forEach((p, i) => pad.appendChild(el('path', { d: pathD(p), fill: 'none', stroke: '#1b1b1b', 'stroke-width': ws[i] ?? w, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })));
   };
-  // 描いたまま止めるか、止めて強く押すと、まっすぐな線・円・四角に直す（ページに書くときと同じ）
+  // 描いたまま止めるか、止めて強く押すと、まっすぐな線・円・四角・三角に直す（ページに書くときと同じ）
   const tidy = () => {
     if (!cur?.moved || cur.done) return;
     const wait = performance.now() - cur.still;
     if (wait < (cur.press >= 0.8 ? 150 : 550)) return;
     const r = cleanShape(cur.p);
-    if (r && !(r.kind === 'line' && wait < 550)) { cur.p = r.p; cur.done = true; draw(); } else if (wait >= 550) cur.still = Infinity;
+    if (r && !(r.kind === 'line' && wait < 550)) { cur.p = r.p; cur.done = true; cur.line = r.kind === 'line'; draw(); } else if (wait >= 550) cur.still = Infinity;
   };
   pad.addEventListener('pointerdown', e => { if (cur) return; e.preventDefault(); cur = { id: e.pointerId, p: pos(e), trail: new Trail(...pos(e)), k: 300 / pad.getBoundingClientRect().width, x: e.clientX, y: e.clientY, still: performance.now(), press: e.pressure, timer: setInterval(tidy, 50) }; try { pad.setPointerCapture(e.pointerId); } catch (_) { /* 無視 */ } draw(); });
   pad.addEventListener('pointermove', e => {
-    if (cur?.id !== e.pointerId || cur.done) return;
+    if (cur?.id !== e.pointerId) return;
+    if (cur.done) { // 直した直線は、書き始めを軸に向きを変えられる（ページに書くときと同じ）
+      if (!cur.line || (!cur.aim && Math.hypot(e.clientX - cur.x, e.clientY - cur.y) <= 8)) return;
+      cur.aim = true;
+      const [x, y] = pos(e), [ax, ay] = cur.p;
+      if (Math.hypot(x - ax, y - ay) > 12 * cur.k) { cur.p = aimLine(ax, ay, x, y); draw(); }
+      return;
+    }
     cur.press = e.pressure;
     if (Math.hypot(e.clientX - cur.x, e.clientY - cur.y) > 5) { cur.x = e.clientX; cur.y = e.clientY; cur.still = performance.now(); cur.moved = true; }
     const evs = e.getCoalescedEvents?.() || [];
@@ -165,7 +172,7 @@ async function openPad() {
   size();
   row.append('太さ', r, dot);
   body.append(pad, row, back);
-  const ok = await hooks.ask('いつも使う記号や文字を、枠の中に書いてください。\n円・四角・直線は、描いたあとペンを離さずに止めると、きれいな形になります。', [{ label: 'やめる', value: false }, { label: '登録する', value: true, primary: true }], { body });
+  const ok = await hooks.ask('いつも使う記号や文字を、枠の中に書いてください。\n円・四角・三角・直線は、描いたあとペンを離さずに止めると、きれいな形になります。', [{ label: 'やめる', value: false }, { label: '登録する', value: true, primary: true }], { body });
   clearInterval(cur?.timer);
   save({ pad: w });
   if (!ok || !lines.length) return;

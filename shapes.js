@@ -1,4 +1,4 @@
-// 手書きの線を、きれいな円・だ円・四角・直線に直す
+// 手書きの線を、きれいな円・だ円・四角・三角・直線に直す
 // p は [x0,y0,x1,y1,...]。図形と見なせないときは null を返す
 export function cleanShape(p) {
   const n = p.length / 2;
@@ -20,7 +20,7 @@ export function cleanShape(p) {
   }
 
   // 閉じた形だけを円・四角にする
-  if (gap > diag * 0.35 || Math.min(w, h) < 5) return null;
+  if (gap > diag * 0.45 || Math.min(w, h) < 5) return null;
   const pts = resample(p, 80);
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, ratio = w / h;
   let eo = 0;
@@ -31,7 +31,13 @@ export function cleanShape(p) {
   const hull = convexHull(pts), all = area(hull), quad = bigQuad(hull), fill = all / (w * h);
   const simple = Math.abs(area(pts)) / all; // 8の字やぐしゃぐしゃの線は小さくなる
   const rect = simple > 0.8 && fill > 0.66 && area(quad) / all > 0.72;
-  if (!rect && eo > 0.14) return null;
+
+  // 三角らしさ：同じように、中に入るいちばん大きな三角形の割合。円は約 0.41、四角は約 0.5、三角は角が丸くても 0.7 以上になる
+  const tri = bigTri(hull);
+  const short = Math.min(...tri.map((q, i) => Math.hypot(q[0] - tri[(i + 1) % 3][0], q[1] - tri[(i + 1) % 3][1])));
+  // 閉じ残しは、いちばん短い辺の4分の3まで（「V」のような2本線を三角にしない）
+  if (simple > 0.8 && area(tri) / all > 0.7 && gap < short * 0.75) return { kind: 'triangle', p: round(neatTri(tri, Math.sqrt(all / area(tri)))) };
+  if (gap > diag * 0.35 || (!rect && eo > 0.14)) return null;
 
   if (!rect) {
     let rx = w / 2, ry = h / 2;
@@ -51,6 +57,34 @@ export function cleanShape(p) {
   return { kind: 'rect', p: round([(L + R) / 2, T, R, T, R, T, R, B, R, B, L, B, L, B, L, T, L, T, (L + R) / 2, T]) };
 }
 
+// 三角を整える。f: 丸まった角の分だけ広げる割合
+function neatTri(q, f) {
+  const mx = (q[0][0] + q[1][0] + q[2][0]) / 3, my = (q[0][1] + q[1][1] + q[2][1]) / 3;
+  const t = q.map(([x, y]) => [mx + (x - mx) * f, my + (y - my) * f]);
+  // ほぼ横・ほぼ縦の辺（約10度まで）は、まっすぐにする。元の形で見てから直す
+  const near = (k, u) => {
+    let best = null, min = 0.18;
+    for (let i = 0; i < 3; i++) { const a = t[i], b = t[(i + 1) % 3], s = Math.abs(b[k] - a[k]) / (Math.abs(b[u] - a[u]) || 1e-9); if (s < min) { min = s; best = [a, b, t[(i + 2) % 3]]; } }
+    return best;
+  };
+  const flat = near(1, 0), wall = near(0, 1);
+  if (flat) flat[0][1] = flat[1][1] = (flat[0][1] + flat[1][1]) / 2;
+  if (wall) wall[0][0] = wall[1][0] = (wall[0][0] + wall[1][0]) / 2;
+  // 頂点が辺のほぼ真ん中の上にあれば、左右をそろえる
+  const centre = (e, k) => { const c = (e[0][k] + e[1][k]) / 2; if (Math.abs(e[2][k] - c) < Math.abs(e[1][k] - e[0][k]) * 0.1) e[2][k] = c; };
+  if (flat && !wall) centre(flat, 0);
+  if (wall && !flat) centre(wall, 1);
+  // 四角と同じく、角の点を2つ重ね、始点は辺の途中に置く
+  const [a, b, c] = t, m = [(c[0] + a[0]) / 2, (c[1] + a[1]) / 2];
+  return [m, a, a, b, b, c, c, m].flat();
+}
+// 直した直線の向きと長さを変える。(ax, ay) は書き始め、(x, y) はペンの所。横・縦・45度には、近づくとぴったり合う
+export function aimLine(ax, ay, x, y) {
+  const a = Math.atan2(y - ay, x - ax), near = Math.round(a / (Math.PI / 4)) * (Math.PI / 4);
+  if (Math.abs(a - near) < 3 * Math.PI / 180) { const len = Math.hypot(x - ax, y - ay) * Math.cos(a - near); x = ax + len * Math.cos(near); y = ay + len * Math.sin(near); }
+  return round([ax, ay, (ax + x) / 2, (ay + y) / 2, x, y]);
+}
+
 function area(q) {
   let s = 0;
   for (let i = 0, j = q.length - 1; i < q.length; j = i++) s += q[j][0] * q[i][1] - q[i][0] * q[j][1];
@@ -66,6 +100,16 @@ function convexHull(pts) {
     return out.slice(0, -1);
   };
   return [...half(s), ...half(s.reverse())];
+}
+// 角の3点の選び方のうち、面積がいちばん大きいもの
+function bigTri(h) {
+  let best = [h[0], h[0], h[0]], max = 0;
+  const n = h.length;
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) for (let k = j + 1; k < n; k++) {
+    const t = area([h[i], h[j], h[k]]);
+    if (t > max) { max = t; best = [h[i], h[j], h[k]]; }
+  }
+  return best;
 }
 // 角の4点の選び方のうち、面積がいちばん大きいもの
 function bigQuad(h) {

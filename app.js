@@ -4,7 +4,7 @@ import * as ink from './ink.js';
 import { readPageAnnots, countAnnots, exportPdf, appendPages, removePage, blankPdf, imagePdf } from './io.js';
 import * as mig from './migrate.js';
 import { isBundle, packDoc, unpackDoc, usedMedia, linkLocal, peekDoc } from './bundle.js';
-import { cleanShape } from './shapes.js';
+import { cleanShape, aimLine } from './shapes.js';
 import { initPalette, recolorPalette } from './palette.js';
 import { openOverview, closeOverview } from './overview.js';
 import * as cue from './q.js';
@@ -1145,6 +1145,7 @@ wrapEl.addEventListener('pointerdown', e => {
 
 // 線を引いたままペンを止めるか、止めて強く押すと、きれいな図形に直す
 const HOLD_MS = 550, PRESS_MS = 150, PRESS = 0.8;
+const AIM = 8; // 直した直線の向きは、これより動いたら変え始める（手のふるえで動かないように）
 const TAP = 12; // これより動かなければタップとみなす（画面のpx）
 function checkHold() {
   if (g?.off) return;
@@ -1159,7 +1160,7 @@ function checkHold() {
   if (wait < (hard ? PRESS_MS : HOLD_MS)) return;
   const r = cleanShape(g.item.p);
   if (r && !(r.kind === 'line' && wait < HOLD_MS)) {
-    g.item.p = r.p; g.snapped = true;
+    g.item.p = r.p; g.snapped = true; g.line = r.kind === 'line';
     g.el.setAttribute('d', ink.pathD(r.p));
   } else if (wait >= HOLD_MS) g.still = Infinity; // 次に動くまで試さない
 }
@@ -1180,7 +1181,13 @@ function inkFrame() {
 wrapEl.addEventListener('pointermove', e => {
   if (!g || e.pointerId !== g.id) return;
   e.preventDefault();
-  if (g.snapped) return;
+  if (g.snapped) { // 直した直線は、ペンを離すまで、書き始めを軸に向きを変えられる
+    if (!g.line || (!g.aim && Math.hypot(e.clientX - g.hx, e.clientY - g.hy) <= AIM)) return;
+    g.aim = true;
+    const [x, y, k] = toPage(e, g.i, g.rect), [ax, ay] = g.item.p;
+    if (Math.hypot(x - ax, y - ay) * k > TAP) { g.item.p = aimLine(ax, ay, x, y); g.el.setAttribute('d', ink.pathD(g.item.p)); }
+    return;
+  }
   g.press = e.pressure;
   if (g.item && Math.hypot(e.clientX - g.hx, e.clientY - g.hy) > 5) { g.hx = e.clientX; g.hy = e.clientY; g.still = performance.now(); }
   const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
