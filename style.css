@@ -601,17 +601,6 @@ svg.ink .find-box.on { fill: #ff8a00; fill-opacity: .55; stroke: #e0262b; stroke
 #times .btn.icon { background: transparent; }
 .paper-black #times { background: #07080a; }
 .paper-black .tt-page { filter: brightness(.6); }
-@media (min-width: 1160px) and (max-width: 1300px) {
-  .bar.tools .width { width: 24px; }
-  .bar.tools .btn.icon.big { width: 32px; }
-  .bar.tools .swatch { width: 26px; height: 26px; }
-  .bar.tools:has(#fullBtn:not([hidden])) .tool, .bar.tools:has(#fullBtn:not([hidden])) .btn.icon { width: 31px; }
-  .bar.tools:has(#fullBtn:not([hidden])) .swatch { width: 25px; height: 25px; }
-  .bar.tools:has(#fullBtn:not([hidden])) .page-ind { min-width: 40px; padding: 0 2px; }
-}
-@media (min-width: 1301px) and (max-width: 1420px) {
-  .bar.tools:has(#fullBtn:not([hidden])) .tool, .bar.tools:has(#fullBtn:not([hidden])) .btn.icon { width: 34px; }
-}
-@media (max-width: 800px) {
-  .bar.tools:has(#fullBtn:not([hidden])) .tool, .bar.tools:has(#fullBtn:not([hidden])) .btn.icon { width: 30px; }
-}
+/* タイムテーブルのボタン：帯の並びには入れず、下の段の右端に置く。帯が1段のときは、帯のすぐ下（「＋ 登録」の左） */
+.bar.tools .tt-btn { position: absolute; right: 8px; bottom: 7px; width: 44px; min-height: 44px; background: var(--bar2); border-radius: 10px; }
+.bar.tools.one .tt-btn { right: 98px; bottom: auto; top: calc(100% + 10px); background: rgba(34,40,51,.9); }

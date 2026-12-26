@@ -3306,6 +3306,8 @@ const cal = initCalendar(wordDrop);
 initClock();
 
 // ---------------- タイムテーブル ----------------
+// 帯が1段か2段かで、ボタンを置く所を変える
+new ResizeObserver(([e]) => e.target.classList.toggle('one', e.target.offsetHeight < 90)).observe(document.querySelector('.bar.tools'));
 times.init({
   btn: $('ttBtn'), ask, say, busy, toast, isPdf, isPic,
   closeDlg: v => st.closeDlg(v),
