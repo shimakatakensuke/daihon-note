@@ -3316,7 +3316,10 @@ initClock();
 
 // ---------------- タイムテーブル ----------------
 // 帯が1段か2段かで、ボタンを置く所を変える
-new ResizeObserver(([e]) => e.target.classList.toggle('one', e.target.offsetHeight < 90)).observe(document.querySelector('.bar.tools'));
+// 高さでは決めない（iPad は、時計や電池の分の余白が機種で違う）。右の組が左端のボタンより下にあれば2段
+const barRows = () => document.querySelector('.bar.tools').classList.toggle('one', document.querySelector('.bar.tools .tail').offsetTop < $('back').offsetTop + $('back').offsetHeight / 2);
+new ResizeObserver(barRows).observe(document.querySelector('.bar.tools'), { box: 'border-box' });
+addEventListener('resize', () => requestAnimationFrame(barRows));
 const board = (more, most) => initBoard({
   ask, say, busy, isPdf, isPic, ...more,
   closeDlg: v => st.closeDlg(v),
