@@ -1,7 +1,7 @@
 // 保存した台本のファイル（.ks。前は .daihon）の書き出し・読み込み。見分けるのは拡張子ではなく、先頭の8バイト
-// 並び: "DAIHON1\n"(8バイト) | 見出しの長さ(uint32 LE) | 見出し(JSON, UTF-8) | 版ごとのPDF…
+// 並び: "DAIHON1\n"(8バイト) | 見出しの長さ(uint32 LE) | 見出し(JSON, UTF-8) | 版ごとのPDF… | タイムテーブルの絵…
 // 前の形のファイルには、最後に動画と音の中身（見出しの media）も入っている。読み込みだけ対応する
-// 見出し: { name, id:同じ台本か見分ける番号, updated:最後に書いた時刻, current:版の番号, versions:[{label,date,hide,from:版の番号|null,notes,pdfLen}], media:[{id,type,name,len}] }
+// 見出し: { name, id:同じ台本か見分ける番号, updated:最後に書いた時刻, current:版の番号, versions:[{label,date,hide,from:版の番号|null,notes,pdfLen}], media:[{id,type,name,len}], times:[{k:'pic',name,type,len} か {k:'file',name,type,size}] }
 import * as db from './db.js';
 import { toUrl } from './media.js';
 import { isQ } from './q.js';
@@ -49,11 +49,12 @@ export async function packDoc(doc, vids, name = doc.name) {
     pdfs.push(pdf);
     versions.push({ label: v.label, date: v.date, hide: !!v.hide, from: from < 0 ? null : from, notes, pdfLen: pdf.byteLength });
   }
+  const times = await db.getTimes(doc.id), pics = times.filter(e => e.k === 'pic' && e.blob);
   const current = Math.max(0, vs.findIndex(v => v.vid === doc.current));
-  const head = new TextEncoder().encode(JSON.stringify({ name, id: doc.src || doc.id, updated: doc.updated, kind: doc.kind, paper: doc.paper, current, versions }));
+  const head = new TextEncoder().encode(JSON.stringify({ name, id: doc.src || doc.id, updated: doc.updated, kind: doc.kind, paper: doc.paper, current, versions, ...(times.length ? { times: times.map(e => (e.k === 'pic' ? { k: 'pic', name: e.name, type: e.blob.type, len: e.blob.size } : { k: 'file', name: e.name, type: e.type, size: e.size })) } : {}) }));
   const len = new Uint8Array(4);
   new DataView(len.buffer).setUint32(0, head.length, true);
-  return new Blob([MAGIC, len, head, ...pdfs], { type: 'application/octet-stream' });
+  return new Blob([MAGIC, len, head, ...pdfs, ...pics.map(e => e.blob)], { type: 'application/octet-stream' });
 }
 
 // ---- 読み込み。人からもらうファイルなので、決まった形のものだけを通す ----
@@ -138,6 +139,20 @@ export async function unpackDoc(file, countPages) {
     at += m.len;
   }
 
+  // タイムテーブル。絵は中身も入っている。ファイルは名前だけなので、この端末に同じものがあればつなぐ
+  const times = [];
+  for (const e of Array.isArray(head.times) ? head.times.slice(0, 100) : []) {
+    if (e?.k === 'pic') {
+      if (!Number.isInteger(e.len) || e.len < 0 || at + e.len > file.size) throw broken;
+      if (/^image\/(jpeg|png)$/.test(e.type)) times.push({ id: db.uid(), k: 'pic', name: str(e.name, 200), size: e.len, type: 'img', blob: new Blob([await file.slice(at, at + e.len).arrayBuffer()], { type: e.type }) });
+      at += e.len;
+    } else if (e?.k === 'file' && ['pdf', 'img'].includes(e.type)) times.push({ id: db.uid(), k: 'file', name: str(e.name, 200), size: pos(e.size) ? e.size : 0, type: e.type, blob: null });
+  }
+  if (times.some(e => !e.blob)) {
+    const local = (await Promise.all((await db.listDocs()).map(d => db.getTimes(d.id)))).flat();
+    for (const e of times) if (!e.blob) e.blob = local.find(v => v.k === 'file' && v.blob && v.size === e.size && v.name.normalize('NFC') === e.name.normalize('NFC'))?.blob || null;
+  }
+
   const vids = src.map(() => db.uid());
   const parts = [];
   let dropped = 0;
@@ -160,6 +175,7 @@ export async function unpackDoc(file, countPages) {
   const cur = parts[head.current] || parts[parts.length - 1];
   const doc = { id: db.uid(), name: str(head.name, 200) || '台本', created: now, updated: now, current: cur.ver.vid, versions: parts.map(p => p.ver) };
   if (docId(head.id)) { doc.src = head.id; doc.fileAt = Number.isFinite(head.updated) ? head.updated : 0; } // どのファイルから来たか
+  if (times.length) await db.putTimes(doc.id, times);
   if (head.kind === 'note') { doc.kind = 'note'; if (['plain', 'ruled', 'grid'].includes(head.paper)) doc.paper = head.paper; }
   return { doc, pdf: cur.pdf, dropped };
 }

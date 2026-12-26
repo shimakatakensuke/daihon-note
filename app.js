@@ -20,6 +20,7 @@ import { printedPages, pageNames, plain, indexPage, findIn, urlsIn, looksUrl } f
 import { readPage, loose } from './pageread.js';
 import { initCalendar } from './calendar.js';
 import { initClock } from './clock.js';
+import * as times from './times.js';
 import { findWords } from './mark.js';
 import { makeZip, readZip, isZip } from './zip.js';
 import { loadOcr, ocrSaved, readInk, readPrint, shapeOf, shapeDist } from './ocr.js';
@@ -365,7 +366,7 @@ $('openDir').onchange = async e => {
     if (!found.length) { say('このフォルダには、保存した台本（.ks）がありません。\n台本のPDFは「ファイルから読み込む」で開いてください。'); return; }
     const f = await pickBundle(found);
     if (!f) return;
-    await openBundle(f, media, true);
+    await openBundle(f, media, true, files);
   } catch (err) { busy(false); console.error(err); say('開けませんでした。\n' + (err?.message || err)); }
 };
 // 同じ台本がアプリの中にもうあるとき、増やさずにそれを開くか → 開く台本。ファイルのほうを新しく開くときは null、やめるときは undefined
@@ -379,12 +380,13 @@ async function already(f) {
   return r === 'app' ? d : r && null;
 }
 
-// dir: フォルダから開いたか
-async function openBundle(f, media = [], dir = false) {
+// dir: フォルダから開いたか、all: 一緒に選ばれた全部のファイル（タイムテーブルを探す）
+async function openBundle(f, media = [], dir = false, all = media) {
   const old = await already(f);
   if (old === undefined) return;
   if (old) {
     await openDoc(old.id);
+    await times.link(all, dir).catch(console.error);
     const used = await usedMedia(st.doc.versions.map(v => v.vid));
     if (used.length && (media.length || used.some(m => !m.have))) await mediaDialog(ASK_MEDIA, media.length ? media : null, dir);
     return;
@@ -404,6 +406,7 @@ async function openBundle(f, media = [], dir = false) {
   await linkLocal(vids);
   busy(false);
   await openDoc(doc.id);
+  await times.link(all, dir).catch(console.error);
   if (dropped) await ask(`読み取れない書き込みが ${dropped} 件あり、取り除きました。`, [{ label: 'OK', value: true, primary: true }]);
   const used = await usedMedia(vids);
   if (used.length && used.every(m => m.have)) toast('この端末にある動画・音をつなぎました', 2200);
@@ -435,6 +438,7 @@ async function openDoc(id, vid, focus) {
     }
     await loadMediaUrls();
     await shelf.load(doc.id);
+    await times.load(doc.id);
     st.notes.order = fullOrder(st.notes.order, pdf.numPages);
     st.notes.ins = (st.notes.ins || []).filter(i => i < pdf.numPages);
     if (vid) await db.putDoc(doc);
@@ -844,7 +848,10 @@ $('palBtn').onclick = () => { st.palOpen = !st.palOpen; savePrefs(); updateToolb
 $('mFolder').onchange = async e => {
   const files = visible(e.target.files);
   e.target.value = ''; $('menu').hidden = true;
-  if (files.length) { closeTextEdit(); await mediaDialog('', files, true); }
+  if (!files.length) return;
+  closeTextEdit();
+  const n = await times.link(files, true).catch(err => { console.error(err); return 0; });
+  if (n && !(await usedMedia(st.doc.versions.map(v => v.vid))).length) toast('タイムテーブルをつなぎました', 1800); else await mediaDialog('', files, true);
 };
 $('copyMedia').onchange = async e => {
   st.copyMedia = e.target.checked; savePrefs(); $('menu').hidden = true;
@@ -2733,6 +2740,7 @@ $('mZip').onclick = async () => {
       if (!name) { name = free((m.fn || (m.ft === 'a' ? '音' : '動画')).replace(/[\\/:*?"<>|]/g, '_')); seen.set(key, name); files.push({ name, blob }); ids[name] = []; }
       ids[name].push(m.f);
     }
+    for (const f of times.linked()) files.push({ name: free(f.name.replace(/[\\/:*?"<>|]/g, '_')), blob: f.blob });
     const pics = new Set();
     for (const i of st.notes.order) for (const it of items(i)) {
       if (it.t !== 'i' || !it.ph || it.f || it.u || pics.has(it.src)) continue;
@@ -3296,6 +3304,14 @@ const calc = initCalc(wordDrop);
 // ---------------- カレンダー ----------------
 const cal = initCalendar(wordDrop);
 initClock();
+
+// ---------------- タイムテーブル ----------------
+times.init({
+  btn: $('ttBtn'), ask, say, busy, toast, isPdf, isPic,
+  closeDlg: v => st.closeDlg(v),
+  toPic: async f => (await fetch((await imageSrc(f, true)).src)).blob(),
+  changed() { touched(st.doc); db.putDoc(st.doc).catch(console.error); showUnfiled(); },
+});
 
 // ---------------- 起動 ----------------
 loadPrefs(); setTips(st.tips);
