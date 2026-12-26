@@ -19,6 +19,7 @@ import { penTest } from './pentest.js';
 import { printedPages, pageNames, plain, indexPage, findIn, urlsIn, looksUrl } from './find.js';
 import { readPage, loose } from './pageread.js';
 import { initCalendar } from './calendar.js';
+import { initClock } from './clock.js';
 import { findWords } from './mark.js';
 import { makeZip, readZip, isZip } from './zip.js';
 import { loadOcr, ocrSaved, readInk, readPrint, shapeOf, shapeDist } from './ocr.js';
@@ -3294,6 +3295,7 @@ const calc = initCalc(wordDrop);
 
 // ---------------- カレンダー ----------------
 const cal = initCalendar(wordDrop);
+initClock();
 
 // ---------------- 起動 ----------------
 loadPrefs(); setTips(st.tips);
