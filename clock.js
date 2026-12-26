@@ -66,8 +66,9 @@ export function initClock() {
   $('clockTone').onclick = () => { at.light = !at.light; paint(); save(); handles(); };
   $('clockClose').onclick = () => { show(false); save(); };
 
+  $('clockCue').addEventListener('click', handles);
   box.addEventListener('pointerdown', e => {
-    if (drag || e.target.closest('#clockClose, #clockTone')) return;
+    if (drag || e.target.closest('#clockClose, #clockTone, #clockCue')) return;
     e.preventDefault();
     const r = box.getBoundingClientRect(), scale = !!e.target.closest('#clockSize');
     drag = { id: e.pointerId, scale, hl: box.classList.contains('hl'), ht: box.classList.contains('ht'), x: e.clientX, y: e.clientY, left: r.left, top: r.top, w: r.width, h: r.height, size: parseFloat(box.style.fontSize), moved: false };

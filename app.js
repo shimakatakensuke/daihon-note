@@ -21,6 +21,7 @@ import { readPage, loose } from './pageread.js';
 import { initCalendar } from './calendar.js';
 import { initClock } from './clock.js';
 import * as times from './times.js';
+import { findTimes, planTimes, shiftFrom, alignNow, rowAt, hm, parseTime } from './cuetime.js';
 import { findWords } from './mark.js';
 import { makeZip, readZip, isZip } from './zip.js';
 import { loadOcr, ocrSaved, readInk, readPrint, shapeOf, shapeDist } from './ocr.js';
@@ -82,7 +83,7 @@ function busy(msg, frac) {
   $('busyBar').style.width = `${Math.round((frac || 0) * 100)}%`;
 }
 const tick = () => new Promise(r => setTimeout(r, 0));
-const show = id => { for (const s of ['home', 'viewer', 'review', 'overview', 'qlist']) $(s).hidden = s !== id; };
+const show = id => { for (const s of ['home', 'viewer', 'review', 'overview', 'qlist']) $(s).hidden = s !== id; if (id !== 'viewer') onWin.close(); };
 const fmtDate = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const stem = name => name.replace(/\.pdf$/i, '');
 
@@ -429,7 +430,7 @@ async function openDoc(id, vid, focus) {
     st.pdf?.destroy?.();
     renderQ.clear();
     find.close(); toc.reset();
-    Object.assign(st, { doc, ver, buf, pdf, texts: null, nums: null, names: null, links: {}, hits: [], hitAt: -1, thumbs: new Map(), notes: await db.getNotes(ver.vid), undo: [], redo: [], sel: null });
+    Object.assign(st, { doc, ver, buf, pdf, texts: null, cues: null, nums: null, names: null, links: {}, hits: [], hitAt: -1, thumbs: new Map(), notes: await db.getNotes(ver.vid), undo: [], redo: [], sel: null });
     st.sizes = [];
     for (let i = 1; i <= pdf.numPages; i++) {
       const vp = (await pdf.getPage(i)).getViewport({ scale: 1 });
@@ -440,6 +441,8 @@ async function openDoc(id, vid, focus) {
     await shelf.load(doc.id);
     await times.load(doc.id);
     st.notes.order = fullOrder(st.notes.order, pdf.numPages);
+    onWin.close(); onUndo = [];
+    if (st.notes.on?.sh?.length && !(Date.now() - st.notes.on.at < 16 * 36e5)) st.notes.on.sh = []; // 前の日（リハーサルなど）のずれは持ち越さない
     st.notes.ins = (st.notes.ins || []).filter(i => i < pdf.numPages);
     if (vid) await db.putDoc(doc);
     if (cue.renumber(st.notes.pages, st.notes.order).length) scheduleSave(); // ページの追加や稿の移行で変わった分
@@ -640,6 +643,7 @@ function drawPage(i) {
   for (const it of items(i)) if (it.lk) svg.appendChild(lockBtn(i, ink.bbox(it), [it.id], true));
   for (const l of [...(st.links?.[i] || []), ...typedLinks(i)]) svg.appendChild(linkBtn(i, l));
   st.hits?.forEach((h, k) => { if (h.i === i) for (const b of h.boxes) svg.appendChild(ink.el('rect', { class: 'find-box' + (k === st.hitAt ? ' on' : ''), x: b.x - 1, y: b.y - 1, width: b.w + 2, height: b.h + 2 })); });
+  if (st.notes.on?.sh?.length) for (const e of onRows()) if (e.i === i && e.state === 'ok' && e.d) svg.appendChild(redTime(e));
   markPlaying(svg);
   if (inline?.i === i) placeInline();
   if (st.notes.warn?.[i]) {
@@ -1486,7 +1490,7 @@ for (const n of ['fullscreenchange', 'webkitfullscreenchange']) document.addEven
 document.addEventListener('pointerdown', e => { if (!$('menu').hidden && !e.target.closest('#menu, #menuBtn')) $('menu').hidden = true; });
 $('back').onclick = async () => {
   closeTextEdit();
-  stopSound(); closePlayer(); closePop(); calc.close(); cal.close(); find.close();
+  stopSound(); closePlayer(); closePop(); calc.close(); cal.close(); find.close(); onWin.close();
   if (st.doc?.kind === 'note') { try { st.doc.thumb = await noteThumb(); } catch (e) { console.error(e); } }
   await saveNow(); st.doc = null; st.pdf?.destroy?.(); st.pdf = null; io?.disconnect(); $('pages').textContent = ''; renderHome(); };
 $('mRename').onclick = async () => {
@@ -2206,7 +2210,9 @@ function showOverview(current = currentPage()) {
         const shift = list => (list || []).filter(v => v !== i).map(v => (v > i ? v - 1 : v));
         const keys = o => Object.fromEntries(Object.entries(o || {}).filter(([k]) => +k !== i).map(([k, v]) => [+k > i ? k - 1 : +k, v]));
         const near = n.order[Math.max(0, posOf(i) - 1)];
-        await db.putPdfNotes(st.ver.vid, buf, { ...n, pages: keys(n.pages), warn: keys(n.warn), extra: shift(n.extra), ins: shift(n.ins), order: shift(n.order), toc: (n.toc || []).filter(e => e.i !== i).map(e => ({ ...e, i: e.i > i ? e.i - 1 : e.i })) });
+        const key = k => { const [p, y] = k.split('_').map(Number); return p === i ? null : `${p > i ? p - 1 : p}_${y}`; };
+        const on = n.on && { ...n.on, fix: Object.fromEntries(Object.entries(n.on.fix || {}).map(([k, v]) => [key(k), v]).filter(([k]) => k)), sh: (n.on.sh || []).map(e => ({ ...e, k: key(e.k) })).filter(e => e.k) };
+        await db.putPdfNotes(st.ver.vid, buf, { ...n, on, pages: keys(n.pages), warn: keys(n.warn), extra: shift(n.extra), ins: shift(n.ins), order: shift(n.order), toc: (n.toc || []).filter(e => e.i !== i).map(e => ({ ...e, i: e.i > i ? e.i - 1 : e.i })) });
         st.ver.pages--;
         touched(st.doc);
         await db.putDoc(st.doc);
@@ -3097,6 +3103,8 @@ function loadTexts() {
     st.named = pdf;
     const ours = new Set([...(st.notes.ins || []), ...(st.notes.extra || [])]); // アプリで入れたページや、前の稿のページは数えない
     st.nums = st.doc.kind === 'note' ? null : printedPages(out.map((t, i) => (ours.has(i) ? null : t)), st.sizes);
+    st.cues = st.doc.kind === 'note' ? [] : findTimes(out.map((t, i) => (ours.has(i) ? null : t)), st.notes.order).map(e => (cue.garbled(out[e.i]) ? { ...e, title: '' } : e));
+    drawOn();
     st.links = links;
     if (st.nums) { nameAll(); updatePageInd(); }
     for (const i in links) drawPage(+i);
@@ -3314,6 +3322,113 @@ times.init({
   toPic: async f => (await fetch((await imageSrc(f, true)).src)).blob(),
   changed() { touched(st.doc); db.putDoc(st.doc).catch(console.error); showUnfiled(); },
 });
+
+// ---------------- 本番の時間 ----------------
+// 台本に書かれた時間と今の時刻から、今のあたりのページへ飛ぶ。巻き・押しの分だけ直した時間を、元の時間のそばに赤で出す
+// st.notes.on: { fix: { 時間: 分 か -1 }, sh: [{ k: 時間, d: 分 }], at: ずらした時刻 }（中身は cuetime.js）
+let onUndo = [];
+const onRows = () => (st.cues ? planTimes(st.cues, st.notes.order, st.notes.on) : []);
+const nowMin = rows => { const d = new Date(); return alignNow(rows, d.getHours() * 60 + d.getMinutes()); };
+const lag = d => (d ? `${Math.abs(d)}分${d > 0 ? '押し' : '巻き'}` : '時間どおり');
+// 画面のまん中より上で、いちばん近い時間（今見ているコーナー）
+function rowInView(rows) {
+  const i = currentPage(), r = st.pageEls[i].getBoundingClientRect(), v = $('pages').getBoundingClientRect(), at = posOf(i), y = (v.top + v.height / 2 - r.top) / pageScale(i);
+  return rows.findLast(e => e.state === 'ok' && (posOf(e.i) < at || (e.i === i && e.y <= y))) || null;
+}
+function redTime(e) {
+  const g = ink.el('g', { class: 'on-red' }), h = Math.max(9, Math.min(16, e.h)), s = hm(e.t + e.d), w = h * (s.length * 0.62 + 0.5), hh = h * 1.25;
+  const y = e.y + e.h + 1.5 + hh < st.sizes[e.i].h ? e.y + e.h + 1.5 : e.y - hh - 1.5;
+  const t = ink.el('text', { x: e.x + w / 2, y: y + hh * 0.79, 'font-size': h, 'text-anchor': 'middle' });
+  t.textContent = s;
+  g.append(ink.el('rect', { x: e.x, y, width: w, height: hh, rx: 2 }), t);
+  return g;
+}
+function drawOn() { // 直した時間が変わったとき、全部のページの赤い時間を出し直す
+  document.querySelectorAll('#pages .on-red').forEach(n => n.remove());
+  for (const e of onRows()) if (e.state === 'ok' && e.d) st.pageEls[e.i].querySelector('svg.ink').appendChild(redTime(e));
+}
+function setOn(fn) {
+  onUndo.push(JSON.stringify(st.notes.on || null));
+  const on = { fix: {}, sh: [], ...st.notes.on };
+  fn(on);
+  st.notes.on = on;
+  scheduleSave(); drawOn(); showOn();
+}
+const shiftTo = (row, d) => setOn(on => { on.sh = shiftFrom(onRows(), on.sh, row, d); on.at = Date.now(); });
+function goRow(e) {
+  closeTextEdit(); scrollToPage(e.i);
+  if (e.y > st.sizes[e.i].h * 0.3) $('pages').scrollTop += (e.y - st.sizes[e.i].h * 0.1) * pageScale(e.i); // 1ページに時間がいくつもある表
+}
+async function fixRow(e) {
+  const v = await ask(`台本に書かれた時間を直します（${pLabel(e.i)} の ${hm(e.t)}）。\n例: 12:33`, [{ label: 'やめる', value: null }, { label: '使わない', value: 'off' }, { label: '決定', value: '__input', primary: true }], { input: hm(e.t) });
+  if (v === null) return;
+  const t = v === 'off' ? -1 : parseTime(v);
+  if (t === null) { say('時間を読み取れませんでした。「12:33」のように入れてください。'); return; }
+  setOn(on => { on.fix = { ...on.fix, [e.k]: t }; });
+}
+function showOn() {
+  if ($('on').hidden || !st.doc) return;
+  const rows = onRows(), ok = rows.filter(e => e.state === 'ok'), ready = st.named === st.pdf;
+  $('onMain').hidden = !ok.length;
+  $('onNone').hidden = !!ok.length;
+  $('onNone').textContent = ready ? 'この台本からは、本番の時間を読み取れませんでした。行の頭に「10:07」のような時間が、3つ以上そろって書かれた台本で使えます。紙をスキャンした台本では使えません。' : '台本の時間を読み取っています…';
+  if (!ok.length) return;
+  const now = nowMin(rows), at = rowAt(rows, now), see = rowInView(rows) || ok[0], odd = rows.filter(e => e.state === 'odd').length, d = (at || ok[0]).d;
+  $('onLag').textContent = lag(d);
+  $('onLag').classList.toggle('late', !!d);
+  $('onNow').textContent = at ? `今は ${hm(at.t)} のところ（${pLabel(at.i)}）` : `はじまりは ${hm(ok[0].t + ok[0].d)}（${pLabel(ok[0].i)}）`;
+  $('onStart').textContent = `「${hm(see.t)}」が今始まった`;
+  $('onFrom').textContent = `${hm(see.t)} から先`;
+  $('onUndo').disabled = !onUndo.length;
+  $('onClear').disabled = !st.notes.on?.sh?.length;
+  $('onOdd').hidden = !odd;
+  $('onOdd').textContent = `順番の合わない時間が ${odd}か所あります。一覧で直せます`;
+  if ($('onList').hidden) return;
+  $('onList').replaceChildren(...rows.map(e => {
+    const row = document.createElement('div'), go = document.createElement('button'), fix = document.createElement('button'), t = document.createElement('b'), r = document.createElement('b'), s = document.createElement('span');
+    row.className = `on-row ${e.state}${e === at ? ' on' : ''}`;
+    t.textContent = hm(e.t); r.className = 'red'; r.textContent = e.state === 'ok' && e.d ? hm(e.t + e.d) : '';
+    s.textContent = `${pLabel(e.i)}　${e.state === 'odd' ? '順番が合いません' : e.state === 'off' ? '使わない' : e.title}`;
+    go.className = 'on-go'; go.append(t, r, s); go.onclick = () => goRow(e);
+    fix.className = 'btn'; fix.textContent = '直す'; fix.onclick = () => fixRow(e);
+    row.append(go, fix);
+    return row;
+  }));
+}
+// 窓の下の端を bottom に合わせる。時計が下にあって横が重なるときは、時計の上に収める。一覧の高さは、空きに合わせる
+function fitOn(bottom) {
+  const w = $('on'), l = $('onList'), r = w.getBoundingClientRect(), c = $('clock').getBoundingClientRect();
+  const under = c.width && c.top > innerHeight / 2 && r.left < c.right && r.right > c.left, end = under ? c.top - 10 : innerHeight - 4;
+  if (!l.hidden) { l.style.maxHeight = '0'; l.style.maxHeight = `${Math.max(132, Math.min(innerHeight * 0.4, end - underBar() - w.offsetHeight))}px`; }
+  w.style.top = `${Math.max(underBar(), Math.min(bottom ?? r.top + w.offsetHeight, end) - w.offsetHeight)}px`;
+}
+// 時計のそばに置く。時計が上にあれば下、下にあれば上
+const onWin = floatWin({ box: $('on'), head: $('onHead'), btn: $('clockCue'), close: $('onClose'), top: underBar, left: () => { const c = $('clock').getBoundingClientRect(); return c.left + c.width / 2 > innerWidth / 2 ? c.right - $('on').offsetWidth : c.left; }, onOpen: () => {
+  showOn();
+  const c = $('clock').getBoundingClientRect();
+  requestAnimationFrame(() => fitOn(c.top > innerHeight / 2 ? c.top - 10 : c.bottom + 10 + $('on').offsetHeight));
+  loadTexts().then(showOn).catch(console.error);
+} });
+$('onGo').onclick = () => {
+  const rows = onRows(), at = rowAt(rows, nowMin(rows));
+  goRow(at || rows.find(e => e.state === 'ok'));
+  if (!at) toast('まだ始まる前の時刻です', 1800);
+};
+$('onStart').onclick = () => { const rows = onRows(), e = rowInView(rows) || rows.find(v => v.state === 'ok'), d = nowMin(rows) - e.t; shiftTo(e, d); toast(`${hm(e.t)} から先を、${d ? lag(d) + 'に' : '時間どおりに'}しました`, 1800); };
+for (const [id, n] of [['onLess', -1], ['onMore', 1]]) $(id).onclick = () => { const rows = onRows(), e = rowInView(rows) || rows.find(v => v.state === 'ok'); shiftTo(e, e.d + n); };
+$('onUndo').onclick = () => { if (!onUndo.length) return; const v = JSON.parse(onUndo.pop()); if (v) st.notes.on = v; else delete st.notes.on; scheduleSave(); drawOn(); showOn(); };
+$('onClear').onclick = () => setOn(on => { on.sh = []; });
+$('onAll').onclick = $('onOdd').onclick = e => {
+  const l = $('onList');
+  l.hidden = e.currentTarget === $('onAll') && !l.hidden;
+  $('onAll').textContent = l.hidden ? '時間の一覧を出す' : '時間の一覧をしまう';
+  showOn();
+  fitOn();
+  (e.currentTarget === $('onOdd') ? l.querySelector('.odd') : l.querySelector('.on'))?.scrollIntoView({ block: 'nearest' });
+};
+setInterval(showOn, 5000);
+let onT = null;
+$('pages').addEventListener('scroll', () => { if ($('on').hidden || onT) return; onT = setTimeout(() => { onT = null; showOn(); }, 200); }, { passive: true });
 
 // ---------------- 起動 ----------------
 loadPrefs(); setTips(st.tips);

@@ -101,6 +101,11 @@ function cleanNotes(notes, nPages, media) {
   }
   for (const k of ['extra', 'ins', 'order']) if (Array.isArray(notes?.[k])) out[k] = [...new Set(notes[k].filter(inRange))];
   if (Array.isArray(notes?.toc)) out.toc = notes.toc.filter(e => e && inRange(e.i) && str(e.v, 100).trim()).slice(0, 500).map(e => ({ v: str(e.v, 100), i: e.i }));
+  if (notes?.on && typeof notes.on === 'object') { // 本番の時間（直した時間と、ずれ）
+    const key = k => typeof k === 'string' && /^\d+_-?\d+$/.test(k) && inRange(parseInt(k, 10)), min = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+    out.on = { fix: Object.fromEntries(Object.entries(notes.on.fix || {}).filter(([k, v]) => key(k) && min(v, -1, 2880)).slice(0, 1000)),
+      sh: (Array.isArray(notes.on.sh) ? notes.on.sh : []).filter(e => e && key(e.k) && min(e.d, -2880, 2880)).slice(0, 1000).map(e => ({ k: e.k, d: e.d })), at: Number.isFinite(notes.on.at) ? notes.on.at : 0 };
+  }
   for (const [k, list] of Object.entries(notes?.warn || {})) {
     if (!inRange(+k) || !Array.isArray(list)) continue;
     const ok = list.filter(b => b && [b.x, b.y, b.w, b.h].every(num)).map(b => ({ x: b.x, y: b.y, w: b.w, h: b.h }));

@@ -1,7 +1,7 @@
 // オフラインでも開けるように、アプリとライブラリをキャッシュする
 // 同じ住所の ver2（ks-note2-…）の保存場所には触らない。OCR のデータ（daihon-ocr）は共用
-const CACHE = 'daihon-note-v44';
-const APP = ['./', 'index.html', 'style.css', 'app.js', 'db.js', 'lib.js', 'ink.js', 'io.js', 'migrate.js', 'bundle.js', 'shapes.js', 'palette.js', 'shelf.js', 'compare.js', 'help.js', 'clock.js', 'times.js', 'overview.js', 'q.js', 'ocr.js', 'media.js', 'calc.js', 'calendar.js', 'toc.js', 'paper.js', 'stroke.js', 'pentest.js', 'mark.js', 'zip.js', 'find.js', 'pageread.js', 'qr.svg', 'manifest.json', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'daihon-note-v45';
+const APP = ['./', 'index.html', 'style.css', 'app.js', 'db.js', 'lib.js', 'ink.js', 'io.js', 'migrate.js', 'bundle.js', 'shapes.js', 'palette.js', 'shelf.js', 'compare.js', 'help.js', 'clock.js', 'times.js', 'cuetime.js', 'overview.js', 'q.js', 'ocr.js', 'media.js', 'calc.js', 'calendar.js', 'toc.js', 'paper.js', 'stroke.js', 'pentest.js', 'mark.js', 'zip.js', 'find.js', 'pageread.js', 'qr.svg', 'manifest.json', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 // 外のライブラリ。版を変えないかぎり中身も変わらないので、アプリを更新しても消さない（LIB の名前は、版を変えたときだけ変える）
 const LIB = 'daihon-note-lib-1';

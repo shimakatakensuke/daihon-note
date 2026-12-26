@@ -5,7 +5,7 @@ const NUM = /^(?:p(?:age)?\.?|[-–—−(【[])?(\d{1,4})(?:[-–—−)】\]]|
 const flat = s => s.normalize('NFKC').replace(/\s/g, '');
 
 // 同じ高さで、すき間なく並んだものを1つにつなぐ（「1」「3」と分かれている番号のため）
-function joinLine(list) {
+export function joinLine(list) {
   const out = [];
   for (const t of [...list].sort((a, b) => a.y - b.y || a.x - b.x)) {
     const l = out.findLast(o => Math.abs(o.y - t.y) < o.h * 0.3 && t.x - (o.x + o.w) > -1 && t.x - (o.x + o.w) < o.h * 0.6);

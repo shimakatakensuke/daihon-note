@@ -30,7 +30,7 @@
     <p id="unfiled" class="unfiled-note" hidden></p>
     <ul id="docList" class="doc-list"></ul>
     <button id="leftMedia" class="btn left-media" hidden></button>
-    <p class="app-ver">ks_note ver1.7.2<span id="offline"></span></p>
+    <p class="app-ver">ks_note ver1.8<span id="offline"></span></p>
     <div id="empty" class="empty">
       <p class="big">台本PDFを開くか、白いノートを作って、Apple Pencilで書き込みます。</p>
       <p>新しい稿が届いたら、台本を開いて「新しい稿へ移す」。書き込みを対応するページの同じ場所に移します。</p>
@@ -230,6 +230,22 @@
   <div id="findNote" class="find-note"></div>
 </aside>
 
+<!-- 本番の時間（時計に触ると出るボタンから開く） -->
+<aside id="on" class="calc on-win" aria-label="本番の時間" hidden>
+  <div id="onHead" class="calc-head"><span>本番の時間</span><button id="onClose" class="btn icon" aria-label="本番の時間を閉じる">×</button></div>
+  <p id="onNone" class="on-none"></p>
+  <div id="onMain">
+    <div class="on-now"><b id="onLag"></b><span id="onNow"></span></div>
+    <button id="onGo" class="btn primary">今のページへ</button>
+    <button id="onStart" class="btn"></button>
+    <div class="on-line"><span id="onFrom"></span><button id="onLess" class="btn">−1分</button><button id="onMore" class="btn">＋1分</button></div>
+    <div class="on-line"><button id="onUndo" class="btn">1つ戻す</button><button id="onClear" class="btn">ずれをなしに</button></div>
+    <button id="onOdd" class="on-odd"></button>
+    <button id="onAll" class="btn">時間の一覧を出す</button>
+    <div id="onList" class="on-list" hidden></div>
+  </div>
+</aside>
+
 <!-- カレンダー -->
 <aside id="cal" class="calc" aria-label="カレンダー" hidden>
   <div id="calHead" class="calc-head"><span>カレンダー</span><button id="calClose" class="btn icon" aria-label="カレンダーを閉じる">×</button></div>
@@ -256,7 +272,7 @@
   <header class="bar"><h1>取説</h1><div class="spacer"></div><button id="manualClose" class="btn primary">閉じる</button></header>
   <div id="manualBox" class="manual-box"></div>
 </section>
-<div id="clock" class="clock" role="timer" aria-label="時計" hidden><span id="clockFace">00:00:00</span><button id="clockClose" class="clock-x" aria-label="時計を消す">×</button><button id="clockTone" class="clock-tone" aria-label="黒い文字にする"></button><i id="clockSize" class="clock-size"></i></div>
+<div id="clock" class="clock" role="timer" aria-label="時計" hidden><span id="clockFace">00:00:00</span><button id="clockClose" class="clock-x" aria-label="時計を消す">×</button><button id="clockTone" class="clock-tone" aria-label="黒い文字にする"></button><button id="clockCue" class="clock-cue">本番の時間</button><i id="clockSize" class="clock-size"></i></div>
 <div id="tip" class="tip" role="tooltip" hidden></div>
 <div id="pop" class="pop" hidden></div>
 

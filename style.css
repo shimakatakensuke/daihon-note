@@ -604,3 +604,34 @@ svg.ink .find-box.on { fill: #ff8a00; fill-opacity: .55; stroke: #e0262b; stroke
 /* タイムテーブルのボタン：帯の並びには入れず、下の段の右端に置く。帯が1段のときは、帯のすぐ下（「＋ 登録」の左） */
 .bar.tools .tt-btn { position: absolute; right: 8px; bottom: 7px; width: 44px; min-height: 44px; background: var(--bar2); border-radius: 10px; }
 .bar.tools.one .tt-btn { right: 98px; bottom: auto; top: calc(100% + 10px); background: rgba(34,40,51,.9); }
+
+/* 本番の時間 */
+.clock-cue { position: absolute; left: 0; top: calc(100% + 6px); min-height: 40px; padding: 0 14px; border: 0; border-radius: 10px; background: var(--accent); color: #fff; font: inherit; font-size: 14px; box-shadow: 0 2px 10px rgba(0,0,0,.4); opacity: 0; pointer-events: none; transition: opacity .15s; cursor: pointer; }
+.clock.ht .clock-cue { top: auto; bottom: calc(100% + 6px); }
+.clock.hl .clock-cue { left: auto; right: 0; }
+body:has(#viewer:not([hidden])) .clock.live .clock-cue { opacity: 1; pointer-events: auto; }
+.on-win { width: 288px; max-height: calc(100vh - 80px); overflow-y: auto; }
+.on-win #onMain > .btn { display: flex; width: 100%; min-height: 48px; margin-top: 8px; }
+.on-none { margin: 6px 2px 4px; font-size: 14px; line-height: 1.6; color: var(--muted); }
+.on-now { display: flex; align-items: baseline; gap: 10px; margin: 2px; }
+.on-now b { font-size: 22px; }
+.on-now b.late, .on-row .red { color: #ff7b72; }
+.on-now span { font-size: 13px; color: var(--muted); }
+.on-line { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.on-line .btn { flex: 1; min-height: 44px; padding: 0 6px; }
+.on-line span { flex: 1.2; font-size: 14px; }
+.on-odd { width: 100%; margin-top: 8px; padding: 8px 10px; border: 0; border-radius: 10px; background: rgba(255,176,0,.18); color: #ffcf66; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.on-list { margin-top: 8px; overflow-y: auto; }
+.on-row { display: flex; align-items: center; border-top: 1px solid rgba(255,255,255,.12); }
+.on-row.on { background: rgba(47,124,246,.35); }
+.on-row.odd span { color: #ffcf66; }
+.on-row.off .on-go { opacity: .5; }
+.on-go { flex: 1; min-width: 0; display: grid; grid-template-columns: 44px 44px 1fr; align-items: baseline; min-height: 44px; padding: 12px 2px; border: 0; background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; font-variant-numeric: tabular-nums; cursor: pointer; }
+.on-go span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.on-row .btn { min-height: 40px; padding: 0 10px; font-size: 13px; }
+svg.ink .on-red { pointer-events: none; }
+svg.ink .on-red rect { fill: #fff; stroke: #d8232a; stroke-width: .8; }
+svg.ink .on-red text { fill: #d8232a; font-weight: 700; font-family: system-ui, sans-serif; }
+.paper-black svg.ink .on-red rect { fill: #1b1012; stroke: #ff7b72; }
+.paper-black svg.ink .on-red text { fill: #ff8d85; }
+.clock .clock-cue.on { display: none; }
