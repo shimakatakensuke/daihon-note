@@ -601,9 +601,9 @@ svg.ink .find-box.on { fill: #ff8a00; fill-opacity: .55; stroke: #e0262b; stroke
 .tt-scr .btn.icon { background: transparent; }
 .paper-black .tt-scr { background: #07080a; }
 .paper-black .tt-page { filter: brightness(.6); }
-/* タイムテーブルのボタン：帯の並びには入れず、下の段の右端に置く。帯が1段のときは、帯のすぐ下（「＋ 登録」の左） */
+/* タイムテーブルのボタン：帯の並びには入れず、下の段の右端に置く。道具が1段に収まるときも、下にもう1段の帯を出す */
 .bar.tools .tt-btn { position: absolute; right: 8px; bottom: 7px; width: 44px; min-height: 44px; background: var(--bar2); border-radius: 10px; }
-.bar.tools.one .tt-btn { right: 98px; bottom: auto; top: calc(100% + 10px); background: rgba(34,40,51,.9); }
+.bar.tools.one { padding-bottom: 56px; }
 
 /* 本番の時間 */
 .clock-cue { position: absolute; left: 0; top: calc(100% + 6px); min-height: 40px; padding: 0 14px; border: 0; border-radius: 10px; background: var(--accent); color: #fff; font: inherit; font-size: 14px; box-shadow: 0 2px 10px rgba(0,0,0,.4); opacity: 0; pointer-events: none; transition: opacity .15s; cursor: pointer; }
@@ -638,7 +638,6 @@ svg.ink .on-red text { fill: #d8232a; font-weight: 700; font-family: system-ui, 
 
 /* 仕込図 */
 .bar.tools .pl-btn { right: 50px; }
-.bar.tools.one .pl-btn { right: 140px; }
 .tt-page canvas.tt-part { position: absolute; }
 .tt-tabs { display: flex; flex: none; gap: 8px; padding: 8px 12px; overflow-x: auto; background: var(--bar); }
 .tt-tabs .btn { flex: none; min-height: 44px; max-width: 240px; padding: 0 16px; }

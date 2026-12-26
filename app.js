@@ -1464,6 +1464,7 @@ $('menuBtn').onclick = e => {
   e.stopPropagation();
   $('menu').hidden = !$('menu').hidden;
   $('menu').style.top = `${$('menuBtn').closest('.bar').getBoundingClientRect().bottom + 6}px`;
+  $('menu').style.maxHeight = `calc(100% - ${$('menu').style.top} - 8px - var(--safe-b))`; // 帯の高さが変わっても、下にはみ出さない
 };
 
 // 全画面（使えるブラウザだけボタンを出す）
