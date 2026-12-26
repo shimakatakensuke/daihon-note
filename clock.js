@@ -1,15 +1,15 @@
 // 時計。本番中に出しておく、上のバーのない小さな窓。どこをつかんでも動かせ、角の丸で大きさを変える
-const KEY = 'daihon-clock', MIN = 18; // MIN: 文字の大きさの下限（px）
+const KEY = 'daihon-clock', MIN = 24; // MIN: 文字の大きさの下限（px）
 const $ = id => document.getElementById(id);
 const pad = n => String(n).padStart(2, '0');
 
 export function initClock() {
   const box = $('clock'), btn = $('clockBtn'), face = $('clockFace');
   // fx, fy: 画面の空きの何割の所か（iPad の向きを変えても、隅に置いた時計は隅に残る）
-  let at = { on: false, fx: 1, fy: 1, size: 56 }, timer = null, idle = null, lock = null, drag = null;
+  let at = { on: false, fx: 1, fy: 1, size: 56, light: false }, timer = null, idle = null, lock = null, drag = null;
   try {
     const p = JSON.parse(localStorage.getItem(KEY) || '{}') || {}, ok = v => v >= 0 && v <= 1;
-    at = { on: p.on === true, fx: ok(p.fx) ? p.fx : 1, fy: ok(p.fy) ? p.fy : 1, size: p.size >= MIN && p.size <= 2000 ? p.size : 56 };
+    at = { on: p.on === true, fx: ok(p.fx) ? p.fx : 1, fy: ok(p.fy) ? p.fy : 1, size: p.size > 0 && p.size <= 2000 ? Math.max(MIN, p.size) : 56, light: p.light === true };
   } catch (e) { /* 使えない環境 */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(at)); } catch (e) { /* 使えない環境 */ } };
 
@@ -47,6 +47,8 @@ export function initClock() {
       l.addEventListener('release', () => { if (lock === l) lock = null; });
     } catch (e) { /* 使えない環境、電池が少ないとき */ }
   }
+  // 配色：白い文字か、黒い文字（目が疲れにくいよう、地は真っ白にしない）
+  const paint = () => { box.classList.toggle('light', at.light); $('clockTone').setAttribute('aria-label', at.light ? '白い文字にする' : '黒い文字にする'); };
   // × と大きさの丸は、触ったときだけ少しの間出す
   function handles() {
     box.classList.add('live');
@@ -61,10 +63,11 @@ export function initClock() {
     if (on) { tick(); place(); awake(); } else { clearTimeout(timer); lock?.release(); lock = null; }
   }
   btn.onclick = () => { show(!at.on); save(); if (at.on) handles(); };
+  $('clockTone').onclick = () => { at.light = !at.light; paint(); save(); handles(); };
   $('clockClose').onclick = () => { show(false); save(); };
 
   box.addEventListener('pointerdown', e => {
-    if (drag || e.target.closest('#clockClose')) return;
+    if (drag || e.target.closest('#clockClose, #clockTone')) return;
     e.preventDefault();
     const r = box.getBoundingClientRect(), scale = !!e.target.closest('#clockSize');
     drag = { id: e.pointerId, scale, hl: box.classList.contains('hl'), ht: box.classList.contains('ht'), x: e.clientX, y: e.clientY, left: r.left, top: r.top, w: r.width, h: r.height, size: parseFloat(box.style.fontSize), moved: false };
@@ -92,5 +95,6 @@ export function initClock() {
   box.addEventListener('pointercancel', end);
   addEventListener('resize', () => { if (at.on) place(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { tick(); awake(); } });
+  paint();
   show(at.on);
 }

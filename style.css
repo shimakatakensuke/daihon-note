@@ -555,12 +555,17 @@ svg.ink .find-box.on { fill: #ff8a00; fill-opacity: .55; stroke: #e0262b; stroke
 
 /* 時計（いちばん上に出し続ける） */
 .clock { position: fixed; z-index: 75; padding: .12em .32em; border-radius: .22em; background: rgba(12,15,20,.9); color: var(--ink); box-shadow: 0 2px 14px rgba(0,0,0,.4), 0 0 0 1px rgba(255,255,255,.14); line-height: 1.15; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
-.clock-x, .clock-size { position: absolute; bottom: 3px; opacity: 0; pointer-events: none; transition: opacity .15s; border-radius: 50%; }
-.clock.ht .clock-x, .clock.ht .clock-size { top: 3px; bottom: auto; }
-.clock.live .clock-x, .clock.live .clock-size { opacity: 1; pointer-events: auto; }
-.clock-x { left: 3px; width: 32px; height: 32px; padding: 0; border: 2px solid #fff; background: #3a4353; color: #fff; font-size: 18px; line-height: 1; cursor: pointer; }
+.clock-x, .clock-tone, .clock-size { position: absolute; bottom: 3px; opacity: 0; pointer-events: none; transition: opacity .15s; border-radius: 50%; }
+.clock.ht .clock-x, .clock.ht .clock-tone, .clock.ht .clock-size { top: 3px; bottom: auto; }
+.clock.live .clock-x, .clock.live .clock-tone, .clock.live .clock-size { opacity: 1; pointer-events: auto; }
+.clock-x { left: 3px; width: 28px; height: 28px; padding: 0; border: 2px solid #fff; background: #3a4353; color: #fff; font-size: 18px; line-height: 1; cursor: pointer; }
 .clock-size { right: 3px; width: 28px; height: 28px; border: 3px solid #fff; background: var(--accent); cursor: nwse-resize; }
+.clock-tone { left: 35px; width: 28px; height: 28px; padding: 0; border: 2px solid #fff; background: linear-gradient(135deg, #14181f 50%, #efe6cf 50%); box-shadow: 0 0 0 1px rgba(0,0,0,.45); cursor: pointer; }
+.clock-x, .clock-size { box-shadow: 0 0 0 1px rgba(0,0,0,.45); }
+.clock.light { background: #efe6cf; color: #1f1d18; box-shadow: 0 2px 14px rgba(0,0,0,.35), 0 0 0 1px rgba(0,0,0,.25); }
+.paper-black .clock.light { background: #c4b996; }
 .clock.hl .clock-x { left: auto; right: 3px; }
+.clock.hl .clock-tone { left: auto; right: 35px; }
 .clock.hl .clock-size { right: auto; left: 3px; }
 .clock-size::after { content: ""; position: absolute; inset: -10px; }
 @media (min-width: 1160px) and (max-width: 1300px) {
