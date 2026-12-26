@@ -57,7 +57,7 @@ export async function deleteDoc(doc) {
     await tx('pdfs', 'readwrite', s => { s.delete(v.vid); });
     await tx('notes', 'readwrite', s => { s.delete(v.vid); s.delete(READ + v.vid); });
   }
-  await tx('notes', 'readwrite', s => { s.delete(SHELF + doc.id); s.delete(TIMES + doc.id); });
+  await tx('notes', 'readwrite', s => { s.delete(SHELF + doc.id); s.delete(TIMES + doc.id); s.delete(PLANS + doc.id); });
   await tx('docs', 'readwrite', s => { s.delete(doc.id); });
 }
 
@@ -89,6 +89,10 @@ export const putShelf = (id, list) => tx('notes', 'readwrite', s => { s.put(list
 const TIMES = '__times:';
 export const getTimes = async id => (await tx('notes', 'readonly', s => req(s.get(TIMES + id)))) || [];
 export const putTimes = (id, list) => tx('notes', 'readwrite', s => { s.put(list, TIMES + id); });
+// 仕込図（形はタイムテーブルと同じ）
+const PLANS = '__plans:';
+export const getPlans = async id => (await tx('notes', 'readonly', s => req(s.get(PLANS + id)))) || [];
+export const putPlans = (id, list) => tx('notes', 'readwrite', s => { s.put(list, PLANS + id); });
 
 // いつも使う記号（全部の台本で共通）
 const SYMBOLS = '__symbols';

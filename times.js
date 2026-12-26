@@ -1,30 +1,35 @@
-// タイムテーブル。台本ごとに覚え、上の帯のボタンですぐ開く
-// 1件: { id, k:'pic'|'file', name, size, type:'pdf'|'img', blob }
+// タイムテーブルと仕込図。台本ごとに覚え、上の帯のボタンですぐ開く
+// 1件: { id, k:'pic'|'file', label:付けた名前（仕込図だけ）, name, size, type:'pdf'|'img', blob }
 //   pic: 写真・スクショ・カメラの絵。保存するファイル（.ks）の中にも入る
 //   file: 選んだファイル。.ks には名前と大きさだけを入れる（リンク）。blob はこの端末ですぐ開くための控えで、別の端末では null になる
 import * as db from './db.js';
-import { openPdf, renderPage } from './lib.js';
+import { openPdf, renderPage, renderPart } from './lib.js';
 import { isZip, readZip } from './zip.js';
 
-const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 const same = (a, b) => a.normalize('NFC').toLowerCase() === b.normalize('NFC').toLowerCase();
 const base = name => name.split('/').pop();
+const KINDS = ['照明', '音響', '映像', '舞台'];
 
-let hooks = null, list = [], doc = null;
+// hooks: { word:画面の呼び名, box:画面の id, pre:中の部品の id の頭, get, put:保存（db.js）, names:名前を付けて切り替えられるか,
+//          btn, ask, closeDlg, say, busy, isPdf, isPic, toPic(file) → Blob, changed() }
+export function initBoard(hooks) {
+const $ = id => document.getElementById(hooks.pre + id), scr = document.getElementById(hooks.box), title = e => e.label || e.name;
+
+let list = [], doc = null;
 let gen = 0, zoom = 1, pages = [], pdfs = [], urls = [], io = null, queue = Promise.resolve();
 const seen = new Map(); // 台本ごとの、前に見ていた所 { zoom, x, y }
 
-// hooks: { btn, ask, say, busy, toast, isPdf, isPic, toPic(file) → Blob, changed() }
-export function init(h) {
-  hooks = h;
+{
+  scr.querySelector('h1').textContent = hooks.word;
   hooks.btn.onclick = () => (list.length ? open() : choose());
-  $('ttClose').onclick = close;
-  $('ttAdd').onclick = () => choose();
-  $('ttMinus').onclick = () => zoomTo(zoom / 1.25);
-  $('ttPlus').onclick = () => zoomTo(zoom * 1.25);
-  $('ttFit').onclick = () => zoomTo(1);
-  const box = $('ttBox');
+  $('Close').onclick = close;
+  $('Add').onclick = () => choose();
+  $('Minus').onclick = () => zoomTo(zoom / 1.25);
+  $('Plus').onclick = () => zoomTo(zoom * 1.25);
+  $('Fit').onclick = () => zoomTo(1);
+  const box = $('Box');
+  box.addEventListener('scroll', later, { passive: true });
   let pinch = null;
   const two = e => { const [a, b] = e.touches; return { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 }; };
   box.addEventListener('touchstart', e => { if (e.touches.length === 2) { e.preventDefault(); pinch = { ...two(e), zoom }; } }, { passive: false });
@@ -39,13 +44,13 @@ export function init(h) {
   for (const n of ['touchend', 'touchcancel']) box.addEventListener(n, e => { if (e.touches.length < 2) pinch = null; });
   box.addEventListener('wheel', e => { if (!e.ctrlKey) return; e.preventDefault(); zoomTo(zoom * Math.exp(-e.deltaY / 300), e.clientX, e.clientY); }, { passive: false });
 }
-export async function load(docId) {
+async function load(docId) {
   if (doc !== docId) close();
   doc = docId; list = [];
-  const v = await db.getTimes(docId);
+  const v = await hooks.get(docId);
   if (doc === docId) list = v;
 }
-const save = async () => { await db.putTimes(doc, list); };
+const save = async () => { await hooks.put(doc, list); };
 
 // ---- 選ぶ ----
 // old: 入れ替えるもの
@@ -66,12 +71,12 @@ async function choose(old) {
     add('shot', 'スクショから', '写真の「スクリーンショット」から選びます。絵も一緒に保存します', { accept: 'image/*', multiple: true });
     add('cam', 'カメラで撮る', '撮った写真も一緒に保存します', { accept: 'image/*', capture: 'environment' });
   }
-  const r = await hooks.ask(old ? `「${old.name}」の新しいファイルを選んでください。` : 'タイムテーブルを、どこから入れますか？', [{ label: 'やめる', value: null }], { body: box });
+  const r = await hooks.ask(old ? `「${title(old)}」の新しいファイルを選んでください。` : `${hooks.word}を、どこから入れますか？`, [{ label: 'やめる', value: null }], { body: box });
   if (r) await take(r.kind, r.files, old);
 }
 async function take(kind, files, old) {
   const id = doc, got = [], bad = [];
-  hooks.busy('タイムテーブルを読み込んでいます…', 0.5);
+  hooks.busy(`${hooks.word}を読み込んでいます…`, 0.5);
   try {
     for (const f of files) {
       const pdf = hooks.isPdf(f);
@@ -88,7 +93,7 @@ async function take(kind, files, old) {
     }
     if (doc !== id) return;
     if (got.length) {
-      list = old ? list.map(e => (e.id === old.id ? { ...got[0], id: old.id } : e)) : [...list, ...got];
+      list = old ? list.map(e => (e.id === old.id ? { ...got[0], id: old.id, ...(old.label ? { label: old.label } : {}) } : e)) : [...list, ...got];
       await save();
       hooks.changed();
     }
@@ -97,19 +102,30 @@ async function take(kind, files, old) {
   if (bad.length) hooks.say(bad.join('\n'));
 }
 async function drop(e) {
-  if (!await hooks.ask(`「${e.name}」をタイムテーブルから外します。${e.k === 'pic' ? 'この絵は元に戻せません。' : '元のファイルは消えません。'}`, [{ label: 'やめる', value: false }, { label: '外す', value: true, primary: true }])) return;
+  if (!await hooks.ask(`「${title(e)}」を${hooks.word}から外します。${e.k === 'pic' ? 'この絵は元に戻せません。' : '元のファイルは消えません。'}`, [{ label: 'やめる', value: false }, { label: '外す', value: true, primary: true }])) return;
   list = list.filter(v => v.id !== e.id);
   await save();
   hooks.changed();
   if (list.length) open(); else close();
 }
 
+async function rename(e) {
+  const box = el('div', 'tt-kinds');
+  for (const k of KINDS) { const b = el('button', 'btn', k); b.onclick = () => hooks.closeDlg(k); box.append(b); }
+  const v = await hooks.ask('名前を選ぶか、入れてください。', [{ label: 'やめる', value: null }, { label: '決定', value: '__input', primary: true }], { input: title(e), body: box });
+  if (v === null || !v.trim()) return;
+  list = list.map(o => (o.id === e.id ? { ...o, label: v.trim().slice(0, 60) } : o));
+  await save();
+  hooks.changed();
+  open();
+}
+
 // ---- 見る ----
-export function close() {
-  if ($('times').hidden) return;
-  const b = $('ttBox');
+function close() {
+  if (scr.hidden) return;
+  const b = $('Box');
   seen.set(doc, { zoom, x: b.scrollLeft, y: b.scrollTop });
-  $('times').hidden = true;
+  scr.hidden = true;
   hooks.btn.classList.remove('on');
   clear();
 }
@@ -120,22 +136,26 @@ function clear() {
   for (const u of urls) URL.revokeObjectURL(u);
   for (const p of pages) for (const c of p.el.querySelectorAll('canvas')) c.width = c.height = 0;
   pages = []; pdfs = []; urls = [];
-  $('ttIn').textContent = '';
+  $('In').textContent = '';
 }
 // to: 見せたいもの。なければ、前に見ていた所
 async function open(to) {
-  if (!$('times').hidden) { const b = $('ttBox'); seen.set(doc, { zoom, x: b.scrollLeft, y: b.scrollTop }); }
+  if (!scr.hidden) { const b = $('Box'); seen.set(doc, { zoom, x: b.scrollLeft, y: b.scrollTop }); }
   clear();
-  const me = gen, inner = $('ttIn'), box = $('ttBox'), at = seen.get(doc);
-  $('times').hidden = false;
+  const me = gen, inner = $('In'), box = $('Box'), at = seen.get(doc);
+  scr.hidden = false;
   hooks.btn.classList.add('on');
-  io = new IntersectionObserver(es => { for (const e of es) { const p = pages.find(v => v.el === e.target); if (p) { p.near = e.isIntersecting; if (p.near) draw(p); else free(p); } } }, { root: box, rootMargin: '60% 0px' });
+  io = new IntersectionObserver(es => { for (const e of es) { const p = pages.find(v => v.el === e.target); if (p) { p.near = e.isIntersecting; if (p.near) { draw(p); later(); } else free(p); } } }, { root: box, rootMargin: '60% 0px' });
   zoom = at?.zoom || 1; size();
+  const tabs = $('Tabs');
+  tabs.hidden = !hooks.names || list.length < 2; // 2枚以上あれば、名前を押してすぐ切り替える
+  tabs.replaceChildren(...list.map(e => { const b = el('button', 'btn', title(e)); b.onclick = () => { box.scrollTop = [...inner.children].find(v => v.dataset.id === e.id)?.offsetTop || 0; }; return b; }));
   for (const e of list) {
     const sec = el('section', 'tt-one'), cap = el('div', 'tt-cap'), x = el('button', 'btn', '外す');
     sec.dataset.id = e.id;
     x.onclick = () => drop(e);
-    cap.append(el('b', '', e.name));
+    cap.append(el('b', '', title(e)));
+    if (hooks.names) { const n = el('button', 'btn', '名前'); n.onclick = () => rename(e); cap.append(n); }
     if (e.k === 'file') { const c = el('button', 'btn', '選び直す'); c.onclick = () => choose(e); cap.append(c); }
     cap.append(x);
     sec.append(cap); inner.append(sec);
@@ -166,13 +186,14 @@ async function open(to) {
   else if (at) { box.scrollLeft = at.x; box.scrollTop = at.y; }
 }
 function size() {
-  $('ttIn').style.width = `${zoom * 100}%`;
-  $('ttFit').textContent = `${Math.round(zoom * 100)}%`;
+  $('In').style.width = `${zoom * 100}%`;
+  $('Fit').textContent = `${Math.round(zoom * 100)}%`;
 }
-let later = null;
+let timer = null;
+function later() { clearTimeout(timer); timer = setTimeout(() => { for (const p of pages) if (p.near) { draw(p); sharp(p); } }, 200); }
 // (cx, cy) の下にあるものが、そのまま指の下に残るように大きさを変える
 function zoomTo(z, cx, cy) {
-  const box = $('ttBox'), r = box.getBoundingClientRect(), inner = $('ttIn'), old = zoom;
+  const box = $('Box'), r = box.getBoundingClientRect(), inner = $('In'), old = zoom;
   zoom = Math.max(0.3, Math.min(6, z));
   if (Math.abs(zoom - 1) < 0.02) zoom = 1;
   const px = (cx ?? r.left + r.width / 2) - r.left, py = (cy ?? r.top + r.height / 2) - r.top, was = inner.getBoundingClientRect(), left = was.left - r.left, top = was.top - r.top;
@@ -180,10 +201,9 @@ function zoomTo(z, cx, cy) {
   const f = zoom / old, now = inner.getBoundingClientRect();
   box.scrollLeft += (now.left - r.left) - (px - (px - left) * f);
   box.scrollTop += (now.top - r.top) - (py - (py - top) * f);
-  clearTimeout(later);
-  later = setTimeout(() => { for (const p of pages) if (p.near) draw(p); }, 200); // 広げたら、細かく描き直す
+  later(); // 広げたら、細かく描き直す
 }
-function free(p) { const c = p.el.querySelector('canvas'); if (c) { c.width = c.height = 0; c.remove(); } p.k = 0; }
+function free(p) { for (const c of p.el.querySelectorAll('canvas')) { c.width = c.height = 0; c.remove(); } p.k = 0; p.part = ''; }
 function draw(p) {
   const me = gen;
   queue = queue.then(async () => {
@@ -197,9 +217,28 @@ function draw(p) {
   }).catch(err => { if (me === gen) console.error(err); });
 }
 
+// ページ全体を細かく描くとメモリーが足りないほど広げたときは、見えている所だけを、画面と同じ細かさで重ねて描く
+function sharp(p) {
+  const me = gen;
+  queue = queue.then(async () => {
+    if (me !== gen || !p.near) return;
+    const old = p.el.querySelector('.tt-part'), v = $('Box').getBoundingClientRect(), r = p.el.getBoundingClientRect(), k = r.width * Math.min(3, devicePixelRatio || 1) / p.w, f = k * p.w / r.width;
+    const x0 = Math.max(v.left, r.left) - r.left, y0 = Math.max(v.top, r.top) - r.top, w = Math.min(v.right, r.right) - r.left - x0, h = Math.min(v.bottom, r.bottom) - r.top - y0;
+    if (!p.k || k < p.k * 1.2 || w < 2 || h < 2) { if (old) { old.width = old.height = 0; old.remove(); p.part = ''; } return; }
+    const key = [k, x0, y0, w, h].map(n => Math.round(n * 10)).join();
+    if (p.part === key) return;
+    const c = await renderPart(p.pg, k, x0 * f, y0 * f, w * f, h * f);
+    if (me !== gen || !p.near) { c.width = c.height = 0; return; }
+    if (old) { old.width = old.height = 0; old.remove(); }
+    c.className = 'tt-part';
+    Object.assign(c.style, { left: `${x0 / r.width * 100}%`, top: `${y0 / r.height * 100}%`, width: `${w / r.width * 100}%`, height: `${h / r.height * 100}%` });
+    p.part = key; p.el.append(c);
+  }).catch(err => { if (me === gen) console.error(err); });
+}
+
 // ---- 保存したファイルを開いたとき、リンクのファイルをつなぐ ----
 // files: 選ばれたファイル（zip の中も見る）、fresh: 同じ名前のものがあれば新しいほうに替える（フォルダから開いたとき） → つないだ数
-export async function link(files, fresh) {
+async function link(files, fresh) {
   const id = doc, want = list.filter(e => e.k === 'file' && (fresh || !e.blob));
   if (!want.length || !files?.length) return 0;
   const all = [];
@@ -216,6 +255,7 @@ export async function link(files, fresh) {
   if (n && doc === id) await save();
   return n;
 }
-export const lacking = () => list.some(e => !e.blob);
 // zip に一緒に入れるファイル → [{ name, blob }]
-export const linked = () => list.filter(e => e.k === 'file' && e.blob).map(e => ({ name: e.name, blob: e.blob }));
+const linked = () => list.filter(e => e.k === 'file' && e.blob).map(e => ({ name: e.name, blob: e.blob }));
+return { load, close, link, linked };
+}

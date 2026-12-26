@@ -30,7 +30,7 @@
     <p id="unfiled" class="unfiled-note" hidden></p>
     <ul id="docList" class="doc-list"></ul>
     <button id="leftMedia" class="btn left-media" hidden></button>
-    <p class="app-ver">ks_note ver1.8<span id="offline"></span></p>
+    <p class="app-ver">ks_note ver1.9<span id="offline"></span></p>
     <div id="empty" class="empty">
       <p class="big">台本PDFを開くか、白いノートを作って、Apple Pencilで書き込みます。</p>
       <p>新しい稿が届いたら、台本を開いて「新しい稿へ移す」。書き込みを対応するページの同じ場所に移します。</p>
@@ -95,6 +95,7 @@
     <button id="menuBtn" class="btn icon" title="メニュー" aria-label="メニュー" aria-haspopup="true"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg></button>
     </div>
     <button id="ttBtn" class="btn icon tt-btn" title="タイムテーブル" aria-label="タイムテーブル"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="2"/><path d="M9.5 4v16M3.5 9.3h17M3.5 14.7h17"/></svg></button>
+    <button id="plBtn" class="btn icon tt-btn pl-btn" title="仕込図" aria-label="仕込図"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18M12 4v2.5M8.5 6.5h7v4h-7zM8.5 10.5L4.5 20h15l-4-9.5"/></svg></button>
   </header>
 
   <div id="menu" class="menu" hidden>
@@ -256,7 +257,7 @@
 
 <!-- 太さ・色を変える小さな画面 -->
 <!-- タイムテーブル -->
-<section id="times" class="screen" hidden>
+<section id="times" class="screen tt-scr" hidden>
   <header class="bar">
     <h1>タイムテーブル</h1>
     <div class="spacer"></div>
@@ -264,7 +265,21 @@
     <button id="ttAdd" class="btn">足す</button>
     <button id="ttClose" class="btn primary">閉じる</button>
   </header>
+  <div id="ttTabs" class="tt-tabs" hidden></div>
   <div id="ttBox" class="tt-box"><div id="ttIn" class="tt-in"></div></div>
+</section>
+
+<!-- 仕込図 -->
+<section id="plan" class="screen tt-scr" hidden>
+  <header class="bar">
+    <h1>仕込図</h1>
+    <div class="spacer"></div>
+    <div class="group"><button id="plMinus" class="btn icon" aria-label="小さく">−</button><button id="plFit" class="btn tt-fit" aria-label="幅に合わせる">100%</button><button id="plPlus" class="btn icon" aria-label="大きく">＋</button></div>
+    <button id="plAdd" class="btn">足す</button>
+    <button id="plClose" class="btn primary">閉じる</button>
+  </header>
+  <div id="plTabs" class="tt-tabs" hidden></div>
+  <div id="plBox" class="tt-box"><div id="plIn" class="tt-in"></div></div>
 </section>
 
 <!-- 取説 -->

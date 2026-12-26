@@ -587,19 +587,19 @@ svg.ink .find-box.on { fill: #ff8a00; fill-opacity: .55; stroke: #e0262b; stroke
 }
 
 /* タイムテーブル */
-#times { z-index: 32; background: #1b2029; }
-.tt-box { flex: 1; min-height: 0; overflow: auto; touch-action: pan-x pan-y; -webkit-overflow-scrolling: touch; padding-bottom: var(--safe-b); }
+.tt-scr { z-index: 32; background: #1b2029; }
+.tt-box { position: relative; flex: 1; min-height: 0; overflow: auto; touch-action: pan-x pan-y; -webkit-overflow-scrolling: touch; padding-bottom: var(--safe-b); }
 .tt-in { margin: 0 auto; }
 .tt-one { margin-bottom: 18px; }
 .tt-cap { position: sticky; left: 0; display: flex; align-items: center; gap: 8px; width: 100%; max-width: 100vw; padding: 8px 12px; }
 .tt-cap b { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 600; }
 .tt-cap .btn { min-height: 40px; padding: 0 12px; font-size: 14px; background: #30384a; }
-.tt-page { display: block; width: 100%; height: auto; margin-bottom: 8px; background: #fff; -webkit-user-drag: none; }
+.tt-page { position: relative; display: block; width: 100%; height: auto; margin-bottom: 8px; background: #fff; -webkit-user-drag: none; }
 .tt-page canvas { display: block; width: 100%; height: 100%; }
 .tt-lack { margin: 0 12px; padding: 24px 16px; border-radius: 10px; background: var(--bar2); color: var(--muted); }
 .tt-fit { min-width: 66px; padding: 0 6px; background: transparent; font-variant-numeric: tabular-nums; }
-#times .btn.icon { background: transparent; }
-.paper-black #times { background: #07080a; }
+.tt-scr .btn.icon { background: transparent; }
+.paper-black .tt-scr { background: #07080a; }
 .paper-black .tt-page { filter: brightness(.6); }
 /* タイムテーブルのボタン：帯の並びには入れず、下の段の右端に置く。帯が1段のときは、帯のすぐ下（「＋ 登録」の左） */
 .bar.tools .tt-btn { position: absolute; right: 8px; bottom: 7px; width: 44px; min-height: 44px; background: var(--bar2); border-radius: 10px; }
@@ -635,3 +635,12 @@ svg.ink .on-red text { fill: #d8232a; font-weight: 700; font-family: system-ui, 
 .paper-black svg.ink .on-red rect { fill: #1b1012; stroke: #ff7b72; }
 .paper-black svg.ink .on-red text { fill: #ff8d85; }
 .clock .clock-cue.on { display: none; }
+
+/* 仕込図 */
+.bar.tools .pl-btn { right: 50px; }
+.bar.tools.one .pl-btn { right: 140px; }
+.tt-page canvas.tt-part { position: absolute; }
+.tt-tabs { display: flex; flex: none; gap: 8px; padding: 8px 12px; overflow-x: auto; background: var(--bar); }
+.tt-tabs .btn { flex: none; min-height: 44px; max-width: 240px; padding: 0 16px; }
+.tt-kinds { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.tt-kinds .btn { flex: 1; min-width: 72px; min-height: 44px; }

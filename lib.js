@@ -42,6 +42,17 @@ export function pdflib() {
   return pdflibP;
 }
 
+// ページの一部だけを描く。x, y, w, h は scale 倍したときの px
+export async function renderPart(page, scale, x, y, w, h) {
+  const lib = await pdfjs(), canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(w)); canvas.height = Math.max(1, Math.round(h));
+  const ctx = canvas.getContext('2d', { alpha: false });
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  await page.render({ canvasContext: ctx, viewport: page.getViewport({ scale, offsetX: -x, offsetY: -y }), annotationMode: lib.AnnotationMode.ENABLE }).promise;
+  return canvas;
+}
+
 // ページを canvas に描く。annots=false なら PDF に元からある書き込みは描かない
 export async function renderPage(page, canvas, scale, annots) {
   const lib = await pdfjs();

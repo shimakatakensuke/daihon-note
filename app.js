@@ -20,7 +20,7 @@ import { printedPages, pageNames, plain, indexPage, findIn, urlsIn, looksUrl } f
 import { readPage, loose } from './pageread.js';
 import { initCalendar } from './calendar.js';
 import { initClock } from './clock.js';
-import * as times from './times.js';
+import { initBoard } from './times.js';
 import { findTimes, planTimes, shiftFrom, alignNow, rowAt, hm, parseTime } from './cuetime.js';
 import { findWords } from './mark.js';
 import { makeZip, readZip, isZip } from './zip.js';
@@ -387,7 +387,7 @@ async function openBundle(f, media = [], dir = false, all = media) {
   if (old === undefined) return;
   if (old) {
     await openDoc(old.id);
-    await times.link(all, dir).catch(console.error);
+    await linkBoards(all, dir).catch(console.error);
     const used = await usedMedia(st.doc.versions.map(v => v.vid));
     if (used.length && (media.length || used.some(m => !m.have))) await mediaDialog(ASK_MEDIA, media.length ? media : null, dir);
     return;
@@ -407,7 +407,7 @@ async function openBundle(f, media = [], dir = false, all = media) {
   await linkLocal(vids);
   busy(false);
   await openDoc(doc.id);
-  await times.link(all, dir).catch(console.error);
+  await linkBoards(all, dir).catch(console.error);
   if (dropped) await ask(`読み取れない書き込みが ${dropped} 件あり、取り除きました。`, [{ label: 'OK', value: true, primary: true }]);
   const used = await usedMedia(vids);
   if (used.length && used.every(m => m.have)) toast('この端末にある動画・音をつなぎました', 2200);
@@ -440,6 +440,7 @@ async function openDoc(id, vid, focus) {
     await loadMediaUrls();
     await shelf.load(doc.id);
     await times.load(doc.id);
+    await plans.load(doc.id);
     st.notes.order = fullOrder(st.notes.order, pdf.numPages);
     onWin.close(); onUndo = [];
     if (st.notes.on?.sh?.length && !(Date.now() - st.notes.on.at < 16 * 36e5)) st.notes.on.sh = []; // 前の日（リハーサルなど）のずれは持ち越さない
@@ -854,8 +855,8 @@ $('mFolder').onchange = async e => {
   e.target.value = ''; $('menu').hidden = true;
   if (!files.length) return;
   closeTextEdit();
-  const n = await times.link(files, true).catch(err => { console.error(err); return 0; });
-  if (n && !(await usedMedia(st.doc.versions.map(v => v.vid))).length) toast('タイムテーブルをつなぎました', 1800); else await mediaDialog('', files, true);
+  const n = await linkBoards(files, true).catch(err => { console.error(err); return 0; });
+  if (n && !(await usedMedia(st.doc.versions.map(v => v.vid))).length) toast('タイムテーブル・仕込図をつなぎました', 1800); else await mediaDialog('', files, true);
 };
 $('copyMedia').onchange = async e => {
   st.copyMedia = e.target.checked; savePrefs(); $('menu').hidden = true;
@@ -2031,7 +2032,7 @@ async function imageSrc(file, page) {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise((res, rej) => { const m = new Image(); m.onload = () => res(m); m.onerror = () => rej(new Error('この画像は開けませんでした。JPEG か PNG を使ってください。')); m.src = url; });
-    const iw = img.naturalWidth || 800, ih = img.naturalHeight || 600, k = Math.min(1, (page ? 2800 : 1800) / Math.max(iw, ih));
+    const iw = img.naturalWidth || 800, ih = img.naturalHeight || 600, k = Math.min(1, (page === true ? 2800 : page || 1800) / Math.max(iw, ih));
     const c = document.createElement('canvas');
     c.width = Math.max(1, Math.round(iw * k)); c.height = Math.max(1, Math.round(ih * k));
     const x = c.getContext('2d');
@@ -2746,7 +2747,7 @@ $('mZip').onclick = async () => {
       if (!name) { name = free((m.fn || (m.ft === 'a' ? '音' : '動画')).replace(/[\\/:*?"<>|]/g, '_')); seen.set(key, name); files.push({ name, blob }); ids[name] = []; }
       ids[name].push(m.f);
     }
-    for (const f of times.linked()) files.push({ name: free(f.name.replace(/[\\/:*?"<>|]/g, '_')), blob: f.blob });
+    for (const f of [...times.linked(), ...plans.linked()]) files.push({ name: free(f.name.replace(/[\\/:*?"<>|]/g, '_')), blob: f.blob });
     const pics = new Set();
     for (const i of st.notes.order) for (const it of items(i)) {
       if (it.t !== 'i' || !it.ph || it.f || it.u || pics.has(it.src)) continue;
@@ -3316,12 +3317,16 @@ initClock();
 // ---------------- タイムテーブル ----------------
 // 帯が1段か2段かで、ボタンを置く所を変える
 new ResizeObserver(([e]) => e.target.classList.toggle('one', e.target.offsetHeight < 90)).observe(document.querySelector('.bar.tools'));
-times.init({
-  btn: $('ttBtn'), ask, say, busy, toast, isPdf, isPic,
+const board = (more, most) => initBoard({
+  ask, say, busy, isPdf, isPic, ...more,
   closeDlg: v => st.closeDlg(v),
-  toPic: async f => (await fetch((await imageSrc(f, true)).src)).blob(),
+  toPic: async f => (await fetch((await imageSrc(f, most)).src)).blob(),
   changed() { touched(st.doc); db.putDoc(st.doc).catch(console.error); showUnfiled(); },
 });
+const times = board({ word: 'タイムテーブル', box: 'times', pre: 'tt', btn: $('ttBtn'), get: db.getTimes, put: db.putTimes }, true);
+// 仕込図は字が細かいので、写真も大きめに残す
+const plans = board({ word: '仕込図', box: 'plan', pre: 'pl', btn: $('plBtn'), get: db.getPlans, put: db.putPlans, names: true }, 4000);
+const linkBoards = async (files, fresh) => await times.link(files, fresh) + await plans.link(files, fresh);
 
 // ---------------- 本番の時間 ----------------
 // 台本に書かれた時間と今の時刻から、今のあたりのページへ飛ぶ。巻き・押しの分だけ直した時間を、元の時間のそばに赤で出す
