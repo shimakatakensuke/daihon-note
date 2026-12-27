@@ -66,6 +66,12 @@ const str = (v, max) => String(v ?? '').slice(0, max);
 // 中身の入っていない動画・音。番号はそのまま残すので、同じ端末で開き直したときや、もう一度受け取ったときは、つなぎ直さずに再生できる
 const mediaRef = it => ({ f: it.f, ft: it.ft, fn: str(it.fn, 200), ...(Number.isInteger(it.fz) && it.fz > 0 ? { fz: it.fz } : {}) });
 
+// 動画の覚えた位置と、ボタンの出し方
+function cleanMarks(it) {
+  const mk = (Array.isArray(it.mk) ? it.mk : []).filter(m => m && num(m.t) && m.t >= 0).slice(0, 200).map(m => ({ t: m.t, ...(typeof m.n === 'string' && m.n.trim() ? { n: str(m.n, 60) } : {}) }));
+  return mk.length ? { mk, ...(it.mn ? { mn: 1 } : {}), ...(it.mv ? { mv: 1 } : {}) } : {};
+}
+
 function cleanItem(it, media) {
   if (!it || typeof it !== 'object') return null;
   const id = db.uid();
@@ -75,7 +81,7 @@ function cleanItem(it, media) {
     if (typeof it.src !== 'string' || !/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(it.src)) return null;
     const m = media.get(it.f), file = m ? { f: m.id, ft: m.type.startsWith('audio') ? 'a' : 'v', fn: m.name, fz: m.blob.size }
       : /^[a-z0-9]{6,40}$/.test(it.f) && ['v', 'a'].includes(it.ft) ? mediaRef(it) : null;
-    return { t: 'i', id, x: it.x, y: it.y, w: it.w, h: it.h, src: it.src, ...(it.ph ? { ph: 1 } : {}), ...(it.lk ? { lk: 1 } : {}), ...(it.ln && typeof it.u === 'string' && it.u.length < 4000 && toUrl(it.u) ? { ln: str(it.ln, 200) || 'リンク' } : {}), ...(typeof it.u === 'string' && it.u.length < 4000 && toUrl(it.u) ? { u: toUrl(it.u) } : {}), ...(file ? { ...file, ...(pos(it.ta) ? { ta: it.ta } : {}), ...(pos(it.tb) ? { tb: it.tb } : {}) } : {}), ...g };
+    return { t: 'i', id, x: it.x, y: it.y, w: it.w, h: it.h, src: it.src, ...(it.ph ? { ph: 1 } : {}), ...(it.lk ? { lk: 1 } : {}), ...(it.ln && typeof it.u === 'string' && it.u.length < 4000 && toUrl(it.u) ? { ln: str(it.ln, 200) || 'リンク' } : {}), ...(typeof it.u === 'string' && it.u.length < 4000 && toUrl(it.u) ? { u: toUrl(it.u) } : {}), ...(file ? { ...file, ...(pos(it.ta) ? { ta: it.ta } : {}), ...(pos(it.tb) ? { tb: it.tb } : {}), ...cleanMarks(it) } : {}), ...g };
   }
   const c = /^#[0-9a-f]{6}$/i.test(it.c) ? it.c : '#1b1b1b';
   if (it.t === 's') {

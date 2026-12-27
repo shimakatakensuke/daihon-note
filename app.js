@@ -598,14 +598,68 @@ function items(i) { return st.notes.pages[i] || (st.notes.pages[i] = []); }
 
 // 映像・音・画像の左下に出す鍵。選んだときは開いた鍵（押すとロック）、ロック中は閉じた鍵（押すと外れる）
 function lockBtn(i, b, ids, on) {
+  const row = items(i).some(it => it.mk && ids.includes(it.id)); // 下に位置のボタンが並ぶときは、重ならないように左の外へ
   const s = st.sizes[i], k = pageScale(i) || 1, r = 11 / k, n = ink.el('g', { class: on ? 'lock-btn on' : 'sel-lock lock-btn' });
   n.dataset.lock = ids.join(' ');  // 開いた直後はページの幅がまだ決まっていないので、k は layout() で合わせ直す
-  n.setAttribute('transform', `translate(${Math.max(r, Math.min(s.w - r, b.x - 4))} ${Math.max(r, Math.min(s.h - r, b.y + b.h + 4))}) scale(${1 / k})`);
+  n.setAttribute('transform', `translate(${Math.max(r, Math.min(s.w - r, b.x - 4 - (row ? r + 2 : 0)))} ${Math.max(r, Math.min(s.h - r, b.y + b.h + 4))}) scale(${1 / k})`);
   const t = ink.el('title', {});
   t.textContent = on ? 'ロックを外す' : 'ロックする（ペンで選ばれなくなる）';
   n.append(t, ink.el('circle', { r: 17, fill: 'transparent' }), ink.el('circle', { class: 'face', r: 11 }),
     ink.el('rect', { class: 'body', x: -4.5, y: -0.5, width: 9, height: 6.5, rx: 1.2 }), ink.el('path', { class: 'bow', d: on ? 'M-2.8 -.5V-3a2.8 2.8 0 0 1 5.6 0V-.5' : 'M-2.8 -.5V-4a2.8 2.8 0 0 1 5.4 -1' }));
   return n;
+}
+// 動画の覚えた位置のボタン。動画の下に、左から並べて、右の端まで来たら下の段へ。it.mn: 名前で出す、it.mv: 縦に並べる
+const markPen = document.createElement('canvas').getContext('2d');
+function markBtns(i, it) {
+  const H = 20, gap = 4, font = '600 11px -apple-system, "Hiragino Sans", "Yu Gothic UI", sans-serif', g = ink.el('g', {});
+  markPen.font = font;
+  const wide = s => markPen.measureText(s).width;
+  const list = it.mk.map((m, n) => {
+    let v = it.mn && m.n ? m.n : String(n + 1);
+    if (wide(v) + 14 > it.w) { while (v.length > 1 && wide(v + '…') + 14 > it.w) v = v.slice(0, -1); v += '…'; }
+    return { v, w: Math.min(it.w, Math.max(26, wide(v) + 14)) };
+  });
+  if (it.mv) { const w = Math.max(...list.map(b => b.w)); for (const b of list) b.w = w; }
+  let x = 0, y = 0;
+  for (const b of list) {
+    if (x && (it.mv || x + b.w > it.w + 0.5)) { x = 0; y += H + gap; }
+    b.x = x; b.y = y; x += b.w + gap;
+  }
+  const tall = y + H, s = st.sizes[i];
+  let top = it.y + it.h + 5;
+  if (top + tall > s.h) top = it.y - 5 - tall >= 0 ? it.y - 5 - tall : Math.max(0, s.h - tall); // ページの下に入らなければ、動画の上に出す
+  list.forEach((b, n) => {
+    const e = ink.el('g', { class: 'media-open mark-btn' }), t = ink.el('text', { x: it.x + b.x + b.w / 2, y: top + b.y + H / 2 + 4, 'text-anchor': 'middle', style: `font: ${font}`, fill: '#fff' });
+    e.dataset.k = n;
+    t.textContent = b.v;
+    e.append(ink.el('rect', { x: it.x + b.x, y: top + b.y, width: b.w, height: H, rx: 4, fill: '#2f7cf6' }), t);
+    g.append(e);
+  });
+  g.dataset.id = it.id;
+  if (it.ro) g.setAttribute('transform', `rotate(${it.ro} ${it.x + it.w / 2} ${it.y + it.h / 2})`);
+  return g;
+}
+// 覚えた位置を書きかえる。fn: 今の並び → 新しい並び
+function editMarks(id, fn) {
+  const f = findItem(id);
+  if (!f) return;
+  const before = ink.clone(items(f.i)), mk = fn(f.it.mk || []);
+  if (mk.length) f.it.mk = mk; else for (const k of ['mk', 'mn', 'mv']) delete f.it[k];
+  drawPage(f.i);
+  commit(f.i, before);
+}
+function addMark(id, t) {
+  t = Math.max(0, Math.round(t * 100) / 100);
+  const mk = findItem(id)?.it.mk || [], same = mk.findIndex(m => Math.abs(m.t - t) < 0.1);
+  if (same >= 0) { toast(`${same + 1}番と同じ位置です`, 1200); return; }
+  if (mk.length >= 200) { toast('覚えられるのは200個までです', 1600); return; }
+  editMarks(id, l => [...l, { t }]);
+  toast(`${mk.length + 1}番に覚えました（${clock(t)}）`, 1200);
+}
+function playMark(it, n) {
+  const t = it.mk?.[n]?.t;
+  if (t == null) return;
+  if (inline?.id === it.id) inline.go(t); else playInline(it, null, t);
 }
 function toggleLock(n) {
   const i = pageAt(n), ids = new Set(n.dataset.lock.split(' ')), list = items(i).filter(it => ids.has(it.id)), on = !n.classList.contains('on');
@@ -641,6 +695,8 @@ function drawPage(i) {
       if (sel.every(it => it.t === 'i')) svg.appendChild(lockBtn(i, b, sel.map(it => it.id), false));
     }
   }
+  for (const it of items(i)) if (it.f && it.mk?.length) svg.appendChild(markBtns(i, it));
+  marksUI?.draw();
   for (const it of items(i)) if (it.lk) svg.appendChild(lockBtn(i, ink.bbox(it), [it.id], true));
   for (const l of [...(st.links?.[i] || []), ...typedLinks(i)]) svg.appendChild(linkBtn(i, l));
   st.hits?.forEach((h, k) => { if (h.i === i) for (const b of h.boxes) svg.appendChild(ink.el('rect', { class: 'find-box' + (k === st.hitAt ? ' on' : ''), x: b.x - 1, y: b.y - 1, width: b.w + 2, height: b.h + 2 })); });
@@ -1118,7 +1174,7 @@ wrapEl.addEventListener('pointerdown', e => {
 wrapEl.addEventListener('pointermove', e => { if (soundHold && Math.hypot(e.clientX - soundHold.x, e.clientY - soundHold.y) > 12) endSoundHold(); });
 for (const n of ['pointerup', 'pointercancel']) wrapEl.addEventListener(n, endSoundHold);
 wrapEl.addEventListener('click', e => { const n = e.target.closest?.('.lock-btn'), l = e.target.closest?.('.link-open'); if (n) toggleLock(n); else if (l) openUrl(l.dataset.u); });
-wrapEl.addEventListener('click', e => { const it = mediaAt(e); if (soundHeld) soundHeld = false; else if (it?.f && it.ft !== 'a') playInline(it); else if (it) openMedia(it); });
+wrapEl.addEventListener('click', e => { const it = mediaAt(e); const m = e.target.closest?.('.mark-btn'); if (soundHeld) soundHeld = false; else if (m && it) playMark(it, +m.dataset.k); else if (it?.f && it.ft !== 'a') playInline(it); else if (it) openMedia(it); });
 wrapEl.addEventListener('pointerdown', e => {
   if (!g && e.target.closest?.('.lock-btn, .link-open')) return;
   if (!g && !onHandle(e) && mediaAt(e)) return;
@@ -2572,7 +2628,7 @@ async function dropMedia(cx, cy, video) {
     if (pic) Object.assign(it, fitIn(box, pic.r), { src: pic.src });
     if (u) it.u = u; else delete it.u;
     for (const k of ['f', 'ft', 'fn', 'fz']) if (file) it[k] = file[k]; else delete it[k];
-    delete it.ta; delete it.tb; // 始まりと終わりは、前の動画のもの
+    for (const k of ['ta', 'tb', 'mk', 'mn', 'mv']) delete it[k]; // 始まりと終わりと覚えた位置は、前の動画のもの
     // 入れ替えは同じ重なり順のまま。新しいものは、先に書いた手書きの下に敷く。ただし、ほかの絵の下には隠さない
     const list = items(i), under = list.findLastIndex(v => v.t === 'i' && overlaps(it, v, 0)) + 1;
     st.notes.pages[i] = base ? list.map(v => (v.id === base.id ? it : v)) : [...list.slice(0, under), it, ...list.slice(under)];
@@ -2815,6 +2871,51 @@ function toggleSound(it) {
 // ---- 動画・音の始まりと終わり（▶ の長押しで開く） ----
 const clock = t => `${Math.floor(t / 60)}:${(Math.floor(t % 60 * 10) / 10).toFixed(1).padStart(4, '0')}`;
 let soundEdit = false; // 音の画面を開いているか
+// 左上の窓の「覚えた位置」。a: 動画、jump(t): その位置から再生
+let marksUI = null; // { draw }
+function marksPanel(id, a, jump) {
+  const box = document.createElement('div'), list = document.createElement('div'), opts = document.createElement('div');
+  const btn = (text, fn, label) => { const b = document.createElement('button'); b.className = 'btn'; b.textContent = text; if (label) b.setAttribute('aria-label', label); b.onclick = fn; return b; };
+  const cur = () => findItem(id)?.it || {};
+  const pair = (key, off, on) => {
+    const d = document.createElement('div'), set = v => () => { const f = findItem(id); if (!f || !!f.it[key] === v) return; const before = ink.clone(items(f.i)); if (v) f.it[key] = 1; else delete f.it[key]; drawPage(f.i); commit(f.i, before); };
+    d.className = 'seg'; d.append(btn(off, set(false)), btn(on, set(true)));
+    d.show = () => [...d.children].forEach((b, k) => { const v = !!cur()[key] === !!k; b.classList.toggle('on', v); b.setAttribute('aria-pressed', v); });
+    return d;
+  };
+  const names = pair('mn', '番号で表示', '名前で表示'), way = pair('mv', '横に並べる', '縦に並べる');
+  const change = (n, m) => editMarks(id, l => l.map((o, k) => (k === n ? { ...o, ...m } : o)));
+  const order = btn('時間の順に並べ直す', () => editMarks(id, l => [...l].sort((p, q) => p.t - q.t)));
+  let was = null;
+  const draw = () => {
+    const mk = cur().mk || [], key = JSON.stringify([mk.length, mk.map(m => m.t)]);
+    names.show(); way.show();
+    opts.hidden = !mk.length;
+    order.hidden = mk.every((m, n) => !n || mk[n - 1].t <= m.t);
+    if (key !== was) {
+      was = key;
+      list.replaceChildren(...mk.map((m, n) => {
+        const r = document.createElement('div'), t = document.createElement('b'), inp = document.createElement('input');
+        const nudge = d => () => { const v = Math.max(0, Math.round((cur().mk[n].t + d) * 100) / 100); a.pause(); a.currentTime = v; change(n, { t: v }); };
+        r.className = 'mark-row'; t.textContent = clock(m.t);
+        inp.placeholder = '名前'; inp.maxLength = 60; inp.setAttribute('aria-label', `${n + 1}番の名前`);
+        inp.onchange = () => change(n, { n: inp.value.trim() || undefined });
+        inp.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) inp.blur(); };
+        r.append(btn(String(n + 1), () => jump(cur().mk[n].t), `${n + 1}番から再生`), inp, btn('−', nudge(-0.1), '0.1秒前へ'), t, btn('＋', nudge(0.1), '0.1秒後へ'), btn('×', () => editMarks(id, l => l.filter((_, k) => k !== n)), `${n + 1}番を消す`));
+        r.firstChild.classList.add('primary');
+        return r;
+      }));
+    }
+    [...list.children].forEach((r, n) => { const inp = r.querySelector('input'); if (document.activeElement !== inp) inp.value = mk[n].n || ''; });
+  };
+  box.className = 'marks';
+  opts.className = 'mark-opts'; opts.append(names, way);
+  box.append(btn('＋ この位置を覚える', () => addMark(id, a.currentTime)), list, order, opts);
+  marksUI = { draw };
+  draw();
+  return box;
+}
+
 function closeSoundEdit() { if (soundEdit) closePlayer(); }
 // from: 動画を、この位置で止めて開く（決めていなければ、決めた範囲をすぐ再生する）
 function openRange(id, from) {
@@ -2891,11 +2992,14 @@ function openRange(id, from) {
     row(mk('ここで終わる', () => put(cur().ta || 0, a.currentTime)), mk('−', tune('b', -0.1), '終わりを0.1秒前へ'), outT, mk('＋', tune('b', 0.1), '終わりを0.1秒後へ')),
     mk('始まりと終わりを元に戻す', () => put(0, null)));
   a.preload = 'auto'; a.src = url;
+  const marks = film && marksPanel(id, a, t => { end = null; a.currentTime = t; go(); });
   const head = from ?? (it.ta || 0);
   if (head) a.currentTime = head;
   a.onloadedmetadata = () => { bar.max = dur(); if (Math.abs(a.currentTime - head) > 0.3) a.currentTime = head; draw(); };
   a.onpause = a.onseeked = draw;
+  const ui = marksUI;
   openPlayer(first.fn || what, box);
+  if (marks) { box.children[3].after(marks); marksUI = ui; }
   soundEdit = !film;
   playerEnd = () => { cancelAnimationFrame(raf); a.onerror = a.onloadedmetadata = a.onpause = a.onseeked = null; a.pause(); a.removeAttribute('src'); a.load(); soundEdit = false; };
   draw();
@@ -2931,7 +3035,7 @@ window.addEventListener('resize', placePlayer);
 let playerEnd = null;
 function closePlayer() {
   closeInline();
-  const end = playerEnd; playerEnd = null; end?.();
+  const end = playerEnd; playerEnd = null; end?.(); marksUI = null;
   const v = $('playerBody').querySelector('video');
   if (v) { v.onerror = null; v.pause(); v.removeAttribute('src'); v.load(); }
   $('playerBody').textContent = '';
@@ -2978,8 +3082,8 @@ function placeInline() {
   const k = ink.seekSize(it);
   b.style.setProperty('--sh', `${k.h / it.h * 100}cqh`); b.style.setProperty('--sp', `${k.pad / it.w * 100}cqw`);
 }
-// held: 台本の絵のバーを押したときの、その指やペン
-function playInline(it, held) {
+// held: 台本の絵のバーを押したときの、その指やペン。from: 覚えた位置
+function playInline(it, held, from) {
   const url = mediaUrls.get(it.f), page = findItem(it.id);
   if (!url || !page) { openMedia(it); return; }
   stopSound(); closePlayer();
@@ -2994,20 +3098,25 @@ function playInline(it, held) {
     box.append(b);
   };
   box.append(v);
+  let hit = null; // 押した瞬間の位置（指を離すまでの遅れを入れない）
+  add('ic-mark', 'この位置を覚えて、下にボタンを置く', '<path d="M12 5v14M5 12h14"/>', () => { addMark(it.id, hit ?? v.currentTime); hit = null; });
+  box.lastChild.onpointerdown = () => { hit = v.currentTime; };
   add('ic-close', '動画を閉じる', '<path d="M6 6l12 12M18 6L6 18"/>', closeInline);
   add('ic-grab', 'この場面を台本の絵にする', CAMERA, () => useFrame(it.id, v));
-  add('ic-window', '左上の窓で見る・始まりと終わりを決める', '<rect x="3" y="4.5" width="18" height="15" rx="1.5"/><path d="M3 12h9V4.5"/>', () => openRange(it.id, v.currentTime));
+  add('ic-window', '左上の窓で見る・名前や始まりと終わりを決める', '<rect x="3" y="4.5" width="18" height="15" rx="1.5"/><path d="M3 12h9V4.5"/>', () => openRange(it.id, v.currentTime));
   box.onclick = () => { if (v.paused) { stopSound(); v.play().catch(() => { /* もう一度押してもらう */ }); } else v.pause(); };
   // 再生位置のバー。始まりと終わりを決めてあれば、その間だけを動く
   const seek = document.createElement('div'), track = document.createElement('i'), time = document.createElement('span');
   seek.className = 'inline-seek'; seek.setAttribute('aria-label', '再生位置'); time.className = 'inline-time';
   seek.append(track); box.append(seek, time);
+  const late = t => { const tb = findItem(it.id)?.it.tb; return tb != null && t >= tb - 0.05; };
+  let past = from != null && late(from); // 決めた終わりより後の位置を選んだときは、最後まで再生する
   let at = null, drag = null, sent = -1; // at: 行きたい所（0〜1）、drag: 動かしている間
-  const span = () => { const c = findItem(it.id)?.it || it, d = Number.isFinite(v.duration) ? v.duration : 0; return [Math.min(c.ta || 0, d), Math.min(c.tb ?? d, d)]; };
+  const span = () => { const c = findItem(it.id)?.it || it, d = Number.isFinite(v.duration) ? v.duration : 0; return [Math.min(c.ta || 0, d), Math.min(past ? d : c.tb ?? d, d)]; };
   const draw = () => {
     const [a, b] = span(), len = b - a, p = at ?? (len > 0 ? Math.max(0, Math.min(1, (v.currentTime - a) / len)) : 0);
     track.style.setProperty('--p', p);
-    time.textContent = len > 0 ? `${clock(a + p * len)} / ${clock(b)}` : '';
+    time.textContent = len > 0 ? `${clock(at == null ? v.currentTime : a + p * len)} / ${clock(b)}` : '';
   };
   // 前の場面が出てから次へ進める（iPad で重くならないように）。now: 待たずに合わせる
   const jump = now => {
@@ -3043,17 +3152,18 @@ function playInline(it, held) {
   seek.onclick = e => e.stopPropagation();
   v.onseeked = () => { jump(); draw(); };
   // 決めた終わりまで来たら、元の絵に戻す
-  const atEnd = () => { if (drag) return false; const tb = findItem(it.id)?.it.tb; if (inline?.v === v && tb != null && v.currentTime >= tb) { closeInline(); return true; } return false; };
+  const atEnd = () => { if (drag || past) return false; const tb = findItem(it.id)?.it.tb; if (inline?.v === v && tb != null && v.currentTime >= tb) { closeInline(); return true; } return false; };
   const watch = () => { if (inline?.v !== v || atEnd()) return; draw(); if (!v.paused) requestAnimationFrame(watch); };
   v.onpause = () => box.classList.add('paused');
   v.onplay = () => { box.classList.remove('paused'); watch(); };
   v.ontimeupdate = atEnd;
   v.onended = () => { if (!drag) closeInline(); };
   if (held) v.preload = 'auto';
-  if (it.ta && !held) cueAt(v, it.ta);
+  if (!held && (from ?? it.ta)) cueAt(v, from ?? it.ta);
   v.addEventListener('loadedmetadata', () => { jump(true); draw(); });
   v.onerror = () => { closeInline(); say('この動画は再生できませんでした。MP4（H.264）に変えて試してください。'); };
-  inline = { id: it.id, i: page.i, v, box };
+  const go = t => { past = late(t); at = null; sent = -1; stopSound(); v.currentTime = t; v.play().catch(() => box.classList.add('paused')); };
+  inline = { id: it.id, i: page.i, v, box, go };
   placeInline();
   clearSel();
   st.pageEls[page.i].append(box);

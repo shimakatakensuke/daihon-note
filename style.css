@@ -382,7 +382,8 @@ iframe.clip { aspect-ratio: 16 / 9; border: 0; }
 .inline-clip button .ic { width: 62%; height: 62%; }
 .inline-clip .ic-close { right: 0; top: 0; }
 .inline-clip .ic-grab { right: 0; bottom: var(--sh); }
-.inline-clip .ic-window { left: 0; bottom: var(--sh); }
+.inline-clip .ic-mark { left: 0; bottom: var(--sh); background: var(--accent); }
+.inline-clip .ic-window { left: clamp(28px, calc(34cqh + 4px), 48px); bottom: var(--sh); }
 .inline-clip:not(.paused) .ic-grab, .inline-clip:not(.paused) .ic-window { display: none; }
 .inline-clip.paused::after { content: ""; position: absolute; left: 50%; top: 50%; translate: -35% -50%; border: solid transparent; border-width: 12px 0 12px 20px; border-left-color: #fff; filter: drop-shadow(0 0 3px #000); pointer-events: none; }
 /* 再生位置のバー。台本の絵に出ているバー（ink.js）と同じ場所・同じ大きさ */
@@ -390,10 +391,18 @@ iframe.clip { aspect-ratio: 16 / 9; border: 0; }
 .inline-seek i { --p: 0; position: absolute; left: var(--sp); right: var(--sp); top: 42%; height: 16%; min-height: 2px; border-radius: 9px; background: linear-gradient(90deg, #4d94ff calc(var(--p) * 100%), rgba(255,255,255,.6) 0); }
 .inline-seek i::after { content: ""; position: absolute; left: calc(var(--p) * 100%); top: 50%; width: calc(var(--sh) * .54); aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; background: #fff; }
 .inline-time { position: absolute; left: 3px; top: 3px; padding: 1px 5px; border-radius: 6px; background: rgba(20,24,31,.8); color: #fff; font-size: clamp(9px, 13cqh, 14px); line-height: 1.4; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+/* 小さい動画では、ボタンどうしが重ならないように減らす（場面を絵にするボタンは、左上の窓にもある） */
+@container (max-height: 90px) { .inline-clip .ic-grab, .inline-clip.paused::after, :not(.scrub) > .inline-time { display: none; } }
 .inline-time:empty, .inline-clip.scrub button, .inline-clip.scrub::after { display: none; }
 
 /* 動画の始まりと終わり */
 .snd-edit.film { gap: 6px; }
+.marks, .mark-opts { display: flex; flex-direction: column; gap: 6px; }
+.marks { padding: 8px 0; border: solid #333b49; border-width: 1px 0; }
+.mark-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) 36px 50px 36px 36px; gap: 4px; align-items: center; margin-bottom: 6px; }
+.mark-row .btn { padding: 0; }
+.mark-row b { text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; }
+.mark-row input { width: 100%; min-height: 44px; padding: 0 8px; border: 1px solid #3a4252; border-radius: 8px; background: #1b2029; color: var(--ink); font-size: 16px; }
 .film .clip { max-height: 32vh; cursor: pointer; }
 .film .clip-wrap.paused::after { content: ""; position: absolute; left: 50%; top: 50%; translate: -35% -50%; border: solid transparent; border-width: 18px 0 18px 30px; border-left-color: #fff; filter: drop-shadow(0 0 4px #000); pointer-events: none; }
 .film .grab-frame { bottom: 8px; }
