@@ -407,25 +407,62 @@ iframe.clip { aspect-ratio: 16 / 9; border: 0; }
 .film .mark-list { max-height: clamp(120px, calc(100vh - 640px), 262px); } /* 横向きでも、下に続く項目が少し見えるように */
 .mark-list p, .words-list p { margin: 4px 2px 10px; color: var(--muted); font-size: 13px; line-height: 1.5; }
 /* 番号の欄の右に、登録した言葉を縦に並べる */
-.player:has(.words) { width: min(540px, calc(100vw - 24px)); }
-.mark-cols { display: grid; grid-template-columns: minmax(0, 1fr) 138px; gap: 8px; }
+.player:has(.words) { width: min(560px, calc(100vw - 24px)); }
+.mark-cols { display: grid; grid-template-columns: minmax(0, 1fr) 154px; gap: 8px; }
 .mark-left { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .words { position: relative; min-width: 0; min-height: 150px; }
 .words-head { display: flex; gap: 4px; height: 44px; }
 .words-head .btn { flex: 1; padding: 0 4px; font-size: 14px; }
-.words-list { position: absolute; inset: 50px 0 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 6px 6px 0; border-radius: 10px; background: #0f1318; }
+.words .sb { position: absolute; inset: 50px 0 0; }
+.words-list { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 6px 6px 0; border-radius: 10px; background: #0f1318; }
 .word { display: flex; align-items: center; min-height: 40px; margin-bottom: 6px; padding: 4px 8px; border: 1px solid #4a5569; border-radius: 8px; background: var(--bar2); font-size: 15px; line-height: 1.25; cursor: grab; }
 .word span { flex: 1; min-width: 0; overflow-wrap: anywhere; pointer-events: none; }
 .word button { flex: none; width: 34px; height: 34px; margin: 0 -4px 0 4px; border: 0; border-radius: 50%; background: var(--bad); color: #fff; font-size: 18px; line-height: 1; cursor: pointer; }
 .word-ghost { padding: 8px 12px; border-radius: 8px; background: var(--accent); font-size: 15px; white-space: nowrap; }
 .mark-row.over { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 8px; }
-@media (max-width: 520px) { .mark-cols { grid-template-columns: minmax(0, 1fr); } .words-list { position: static; margin-top: 6px; max-height: 160px; } .words { min-height: 0; } }
+@media (max-width: 520px) { .mark-cols { grid-template-columns: minmax(0, 1fr); } .words .sb { position: static; margin-top: 6px; } .words-list { max-height: 160px; } .words { min-height: 0; } }
 .mark-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) 36px 50px 36px 36px; gap: 4px; align-items: center; margin-bottom: 6px; }
 .mark-row .btn { padding: 0; }
 .mark-row b { text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; }
 .mark-row input { width: 100%; min-height: 44px; padding: 0 8px; border: 1px solid #3a4252; border-radius: 8px; background: #1b2029; color: var(--ink); font-size: 16px; }
 .film .clip { max-height: min(32vh, 290px); cursor: pointer; }
-@media (max-height: 900px) { .film .clip { max-height: 202px; } } /* 横向きで、番号の欄が狭くならないように */
+/* いつも見えるスクロールバー */
+.sb { display: grid; grid-template-columns: minmax(0, 1fr) 24px; grid-template-rows: minmax(0, 1fr); gap: 4px; min-height: 0; }
+.sb > :first-child { scrollbar-width: none; }
+.sb > :first-child::-webkit-scrollbar { display: none; }
+.sb-bar { position: relative; min-height: 0; border-radius: 8px; background: #0f1318; touch-action: none; cursor: grab; }
+.sb-bar i { position: absolute; left: 4px; right: 4px; top: 0; border-radius: 8px; background: #7f8ca3; }
+.sb-bar.on i { background: var(--accent); }
+.sb-bar.none { cursor: default; }
+.sb-bar.none i { background: #2a313d; }
+.mark-foot, .snd-ends { display: flex; flex-direction: column; gap: 6px; }
+/* iPad の大きさ：動画と行を詰めて、窓の全部が画面に収まるようにする。--room は窓に使える高さ */
+.low .player-head { height: 38px; }
+.low .player-head .btn { min-height: 36px; }
+.low .snd-edit .btn { min-height: 38px; font-size: 14px; }
+.low .snd-edit { --v: 0px; --fix: 300px; } /* --v: 動画の高さ、--fix: 動画と番号の欄のほかに要る高さ */
+.low .snd-edit.film { --v: clamp(110px, calc((var(--room) - 300px) * .52), 290px); }
+.low .film .clip { max-height: var(--v); }
+.low .snd-top { display: grid; grid-template-columns: 128px minmax(0, 1fr); align-items: center; gap: 4px 6px; padding-bottom: 2px; }
+.low .clip-wrap, .low .snd-track { grid-column: 1 / -1; }
+.low .snd-top > b { font-size: 15px; }
+.low .snd-track { order: 1; padding-top: 10px; }
+.low .snd-track input { height: 30px; }
+.low .marks { padding: 6px 0; }
+.low .mark-list, .low .film .mark-list { max-height: clamp(100px, calc(var(--room) - var(--fix) - var(--v)), 400px); }
+.low .mark-row { margin-bottom: 4px; }
+.low .mark-row input { min-height: 38px; }
+.low .words-head { height: 38px; }
+.low .words .sb { inset: 44px 0 0; }
+.low .words { min-height: 0; }
+.low .word { min-height: 34px; margin-bottom: 4px; font-size: 14px; }
+.low .mark-foot { flex-direction: row; }
+.low .mark-foot > * { flex: 1; }
+.low .snd-ends { display: grid; grid-template-columns: 1fr 1fr 74px; }
+.low .snd-ends .snd-row { grid-template-columns: minmax(0, 1fr) 30px 52px 30px; gap: 3px; }
+.low .snd-ends .snd-row b { font-size: 13px; }
+.low .snd-ends .btn { padding: 0 2px; font-size: 12px; }
+.low .snd-ends span { display: none; }
 .film .clip-wrap.paused::after { content: ""; position: absolute; left: 50%; top: 50%; translate: -35% -50%; border: solid transparent; border-width: 18px 0 18px 30px; border-left-color: #fff; filter: drop-shadow(0 0 4px #000); pointer-events: none; }
 .film .grab-frame { bottom: 8px; }
 .film .big-view { right: auto; left: 8px; }

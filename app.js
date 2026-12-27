@@ -2896,6 +2896,32 @@ function toggleSound(it, from) {
 // ---- 動画・音の始まりと終わり（▶ の長押しで開く） ----
 const clock = t => `${Math.floor(t / 60)}:${(Math.floor(t % 60 * 10) / 10).toFixed(1).padStart(4, '0')}`;
 let soundEdit = false; // 音の画面を開いているか
+// いつも見えていて、ペンでもつかめるスクロールバー（iPad のものは消えてしまい、つかめない）。list を包んで返す
+function withBar(list) {
+  const box = document.createElement('div'), bar = document.createElement('div'), thumb = document.createElement('i');
+  box.className = 'sb'; bar.className = 'sb-bar'; bar.setAttribute('aria-hidden', 'true'); bar.append(thumb); box.append(list, bar);
+  const sizes = () => { const H = bar.clientHeight, all = list.scrollHeight, h = Math.max(36, H * list.clientHeight / (all || 1)); return { H, h: Math.min(H, h), far: all - list.clientHeight }; };
+  const show = () => { const { H, h, far } = sizes(); bar.classList.toggle('none', far < 2); thumb.style.height = `${far < 2 ? H : h}px`; thumb.style.transform = `translateY(${far < 2 ? 0 : list.scrollTop / far * (H - h)}px)`; };
+  let grab = null; // { id, dy }
+  const move = e => { const { H, h, far } = sizes(); if (H > h) list.scrollTop = (e.clientY - bar.getBoundingClientRect().top - grab.dy) / (H - h) * far; };
+  bar.onpointerdown = e => {
+    if (e.button || grab) return;
+    e.preventDefault();
+    const t = thumb.getBoundingClientRect(), on = e.clientY >= t.top && e.clientY <= t.bottom;
+    grab = { id: e.pointerId, dy: on ? e.clientY - t.top : t.height / 2 };
+    try { bar.setPointerCapture(e.pointerId); } catch (_) { /* 無視 */ }
+    bar.classList.add('on');
+    if (!on) move(e);
+  };
+  bar.onpointermove = e => { if (grab?.id === e.pointerId) move(e); };
+  bar.onpointerup = bar.onpointercancel = e => { if (grab?.id === e.pointerId) { grab = null; bar.classList.remove('on'); } };
+  bar.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
+  list.addEventListener('scroll', show, { passive: true });
+  new ResizeObserver(show).observe(list);
+  new MutationObserver(show).observe(list, { childList: true });
+  return box;
+}
+
 // 左上の窓の右側の「言葉」。登録した言葉を、左の番号の行へドラッグすると名前になる。全部の台本で共通
 function wordsBox(setName) {
   const box = document.createElement('div'), head = document.createElement('div'), list = document.createElement('div'), add = document.createElement('button'), edit = document.createElement('button');
@@ -2970,7 +2996,7 @@ function wordsBox(setName) {
     if (words.length > old) list.scrollTop = list.scrollHeight;
   };
   edit.onclick = () => { editing = !editing; draw(); };
-  head.append(add, edit); box.append(head, list);
+  head.append(add, edit); box.append(head, withBar(list));
   draw();
   db.getNames().then(l => { words = [...new Set([...l, ...words])]; draw(); }).catch(console.error);
   return box;
@@ -3017,12 +3043,13 @@ function marksPanel(id, a, jump) {
     [...list.querySelectorAll('.mark-row')].forEach((r, n) => { const inp = r.querySelector('input'); if (document.activeElement !== inp) inp.value = mk[n].n || ''; });
   };
   box.className = 'marks'; list.className = 'mark-list';
-  opts.className = 'mark-opts'; opts.append(names);
+  const foot = document.createElement('div');
+  opts.className = 'mark-opts'; opts.append(names); foot.className = 'mark-foot'; foot.append(order, opts);
   const cols = document.createElement('div'), left = document.createElement('div');
   cols.className = 'mark-cols'; left.className = 'mark-left';
-  left.append(btn('＋ この位置を覚える', () => addMark(id, a.currentTime)), list);
+  left.append(btn('＋ この位置を覚える', () => addMark(id, a.currentTime)), withBar(list));
   cols.append(left, wordsBox((n, w) => { change(n, { n: w }); const inp = list.children[n]?.querySelector('input'); if (inp) inp.value = w; }));
-  box.append(cols, order, opts);
+  box.append(cols, foot);
   marksUI = { draw };
   draw();
   return box;
@@ -3100,10 +3127,13 @@ function openRange(id, from) {
     box.classList.add('film'); top.append(wrap);
   }
   top.className = 'snd-top'; top.append(now, track, row(play, range));
-  box.append(top, marksPanel(id, a, t => { end = null; a.currentTime = t; go(); }),
+  const ends = document.createElement('div'), reset = mk('', () => put(0, null)), long = document.createElement('span');
+  ends.className = 'snd-ends'; long.textContent = '始まりと終わりを'; reset.append(long, '元に戻す');
+  ends.append(
     row(mk('ここから始める', () => put(a.currentTime, cur().tb)), mk('−', tune('a', -0.1), '始まりを0.1秒前へ'), inT, mk('＋', tune('a', 0.1), '始まりを0.1秒後へ')),
     row(mk('ここで終わる', () => put(cur().ta || 0, a.currentTime)), mk('−', tune('b', -0.1), '終わりを0.1秒前へ'), outT, mk('＋', tune('b', 0.1), '終わりを0.1秒後へ')),
-    mk('始まりと終わりを元に戻す', () => put(0, null)));
+    reset);
+  box.append(top, marksPanel(id, a, t => { end = null; a.currentTime = t; go(); }), ends);
   a.preload = 'auto'; a.src = url;
   const head = from ?? (it.ta || 0);
   if (head) a.currentTime = head;
@@ -3141,7 +3171,11 @@ async function dropSound(cx, cy, size) {
 function placePlayer() {
   if ($('player').hidden) return;
   const bar = document.querySelector('.screen:not([hidden]) .bar');
-  $('player').style.top = `${(bar?.getBoundingClientRect().bottom || 0) + 10}px`;
+  const top = (bar?.getBoundingClientRect().bottom || 0) + 10, room = innerHeight - top - 10;
+  $('player').style.top = `${top}px`;
+  $('player').style.maxHeight = `${room}px`;
+  $('player').style.setProperty('--room', `${room}px`);
+  $('player').classList.toggle('low', innerWidth >= 700); // 全部が画面に収まるように詰める
 }
 new ResizeObserver(() => requestAnimationFrame(placePlayer)).observe(document.querySelector('.bar.tools'), { box: 'border-box' }); // 向きを変えて帯の高さが変わったあとに合わせる
 window.addEventListener('resize', placePlayer);
