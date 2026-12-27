@@ -349,6 +349,16 @@ iframe.clip { aspect-ratio: 16 / 9; border: 0; }
 .snd-row b { text-align: center; font-variant-numeric: tabular-nums; font-size: 15px; }
 .snd-row .btn { padding: 0 8px; font-size: 15px; }
 .snd-track { --a: 0%; --b: 100%; padding: 12px 0 0; background: linear-gradient(90deg, #3a4252 var(--a), var(--accent) var(--a) var(--b), #3a4252 var(--b)) 0 0 / 100% 10px no-repeat; border-radius: 4px; }
+.snd-track.has-wave { background-position: 0 66px; }
+.wave { position: relative; height: 62px; margin-top: -12px; margin-bottom: 14px; overflow: hidden; border-radius: 6px; background: #0f1318; color: #97a1b3; font-size: 12px; touch-action: none; }
+.wave canvas { display: block; width: 100%; height: 100%; }
+.wave i { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; pointer-events: none; visibility: hidden; }
+.wave.none { height: 28px; }
+.snd-track:has(.wave.none) { background-position: 0 32px; }
+.wave.ready { cursor: pointer; }
+.wave.ready i { visibility: visible; }
+.wave span { position: absolute; inset: 0; display: grid; place-items: center; }
+.wave.ready span { display: none; }
 .snd-track input { display: block; width: 100%; height: 40px; margin: 0; accent-color: var(--accent); }
 
 /* 電卓 */
@@ -453,6 +463,8 @@ iframe.clip { aspect-ratio: 16 / 9; border: 0; }
 .low .snd-top > b { font-size: 15px; }
 .low .snd-track { order: 1; padding-top: 10px; }
 .low .snd-track input { height: 30px; }
+.low .has-wave .wave { margin-top: -10px; }
+.low .snd-edit:not(.film) { --fix: 364px; }
 .low .marks { padding: 6px 0; }
 .low .mark-list, .low .film .mark-list { max-height: clamp(100px, calc(var(--room) - var(--fix) - var(--v)), 400px); }
 .low .mark-row { margin-bottom: 4px; }

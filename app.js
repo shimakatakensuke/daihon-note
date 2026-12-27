@@ -1,4 +1,5 @@
 import * as db from './db.js';
+import { waveBox } from './wave.js';
 import { openPdf, renderPage } from './lib.js';
 import * as ink from './ink.js';
 import { readPageAnnots, countAnnots, exportPdf, appendPages, removePage, blankPdf, imagePdf } from './io.js';
@@ -3091,6 +3092,7 @@ function openRange(id, from) {
     inT.textContent = clock(ta); outT.textContent = tb == null ? '最後まで' : clock(tb);
     play.textContent = a.paused ? '▶ 再生' : '■ 止める';
     wrap?.classList.toggle('paused', a.paused);
+    wave?.draw();
   };
   const loop = () => {
     draw();
@@ -3110,7 +3112,8 @@ function openRange(id, from) {
   bar.oninput = () => { end = null; a.currentTime = +bar.value; now.textContent = `${clock(+bar.value)} / ${clock(dur())}`; };
   track.className = 'snd-track'; track.append(bar);
   box.className = 'snd-edit';
-  let wrap = null;
+  let wrap = null, wave = null;
+  if (!film) { wave = waveBox({ time: () => a.currentTime, dur, item: cur, seek: t => { end = null; a.currentTime = t; draw(); } }); track.prepend(wave.el); track.classList.add('has-wave'); }
   if (film) {
     wrap = document.createElement('div'); wrap.className = 'clip-wrap';
     Object.assign(a, { className: 'clip', playsInline: true });
@@ -3134,14 +3137,15 @@ function openRange(id, from) {
     row(mk('ここで終わる', () => put(cur().ta || 0, a.currentTime)), mk('−', tune('b', -0.1), '終わりを0.1秒前へ'), outT, mk('＋', tune('b', 0.1), '終わりを0.1秒後へ')),
     reset);
   box.append(top, marksPanel(id, a, t => { end = null; a.currentTime = t; go(); }), ends);
+  let asked = false;
   a.preload = 'auto'; a.src = url;
   const head = from ?? (it.ta || 0);
   if (head) a.currentTime = head;
-  a.onloadedmetadata = () => { bar.max = dur(); if (Math.abs(a.currentTime - head) > 0.3) a.currentTime = head; draw(); };
+  a.onloadedmetadata = () => { bar.max = dur(); if (Math.abs(a.currentTime - head) > 0.3) a.currentTime = head; draw(); if (wave && !asked) { asked = true; db.getMedia(it.f).then(m => m?.blob && wave.load(m.blob, it.fn || '', dur())); } };
   a.onpause = a.onseeked = draw;
   const ui = marksUI;
   openPlayer(first.fn || what, box);
-  marksUI = ui; // openPlayer が前の窓を閉じるので、入れ直す
+  marksUI = { draw: () => { ui.draw(); wave?.draw(); } }; // openPlayer が前の窓を閉じるので、入れ直す
   soundEdit = !film;
   playerEnd = () => { cancelAnimationFrame(raf); a.onerror = a.onloadedmetadata = a.onpause = a.onseeked = null; a.pause(); a.removeAttribute('src'); a.load(); soundEdit = false; };
   draw();

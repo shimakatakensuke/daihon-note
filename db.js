@@ -104,6 +104,11 @@ const NAMES = '__names';
 export const getNames = async () => (await tx('notes', 'readonly', s => req(s.get(NAMES)))) || [];
 export const putNames = list => tx('notes', 'readwrite', s => { s.put(list, NAMES); });
 
+// 音の波形（全部の台本で共通。形は wave.js）
+const WAVES = '__waves';
+export const getWaves = async () => (await tx('notes', 'readonly', s => req(s.get(WAVES)))) || [];
+export const putWaves = list => tx('notes', 'readwrite', s => { s.put(list, WAVES); });
+
 // 読み取りで直した言葉と、その字の形（全部の台本で共通）
 const WORDS = '__words';
 // 保存ボタンの保存先フォルダ（フォルダを選べるブラウザだけ）
