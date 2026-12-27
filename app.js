@@ -618,7 +618,7 @@ function markAdd(i, it) {
   if (it.ro) g.setAttribute('transform', `rotate(${it.ro} ${it.x + it.w / 2} ${it.y + it.h / 2})`);
   return g;
 }
-// 動画と音の覚えた位置のボタン。その下に、左から並べて、右の端まで来たら下の段へ。it.mn: 名前で出す、it.mv: 縦に並べる
+// 動画と音の覚えた位置のボタン。その下に、左から並べて、右の端まで来たら下の段へ。it.mn: 名前で出す
 const markPen = document.createElement('canvas').getContext('2d');
 function markBtns(i, it) {
   const W = it.ft === 'a' ? Math.max(it.w, Math.min(150, st.sizes[i].w - it.x)) : it.w; // 音の札は短いことがあるので、少し広く使う
@@ -630,10 +630,9 @@ function markBtns(i, it) {
     if (wide(v) + 14 > W) { while (v.length > 1 && wide(v + '…') + 14 > W) v = v.slice(0, -1); v += '…'; }
     return { v, w: Math.min(W, Math.max(26, wide(v) + 14)) };
   });
-  if (it.mv) { const w = Math.max(...list.map(b => b.w)); for (const b of list) b.w = w; }
   let x = 0, y = 0;
   for (const b of list) {
-    if (x && (it.mv || x + b.w > W + 0.5)) { x = 0; y += H + gap; }
+    if (x && x + b.w > W + 0.5) { x = 0; y += H + gap; }
     b.x = x; b.y = y; x += b.w + gap;
   }
   const tall = y + H, s = st.sizes[i];
@@ -655,7 +654,7 @@ function editMarks(id, fn) {
   const f = findItem(id);
   if (!f) return;
   const before = ink.clone(items(f.i)), mk = fn(f.it.mk || []);
-  if (mk.length) f.it.mk = mk; else for (const k of ['mk', 'mn', 'mv']) delete f.it[k];
+  if (mk.length) f.it.mk = mk; else for (const k of ['mk', 'mn']) delete f.it[k];
   drawPage(f.i);
   commit(f.i, before);
 }
@@ -2644,7 +2643,7 @@ async function dropMedia(cx, cy, video) {
     if (pic) Object.assign(it, fitIn(box, pic.r), { src: pic.src });
     if (u) it.u = u; else delete it.u;
     for (const k of ['f', 'ft', 'fn', 'fz']) if (file) it[k] = file[k]; else delete it[k];
-    for (const k of ['ta', 'tb', 'mk', 'mn', 'mv']) delete it[k]; // 始まりと終わりと覚えた位置は、前の動画のもの
+    for (const k of ['ta', 'tb', 'mk', 'mn']) delete it[k]; // 始まりと終わりと覚えた位置は、前の動画のもの
     // 入れ替えは同じ重なり順のまま。新しいものは、先に書いた手書きの下に敷く。ただし、ほかの絵の下には隠さない
     const list = items(i), under = list.findLastIndex(v => v.t === 'i' && overlaps(it, v, 0)) + 1;
     st.notes.pages[i] = base ? list.map(v => (v.id === base.id ? it : v)) : [...list.slice(0, under), it, ...list.slice(under)];
@@ -2909,13 +2908,13 @@ function marksPanel(id, a, jump) {
     d.show = () => [...d.children].forEach((b, k) => { const v = !!cur()[key] === !!k; b.classList.toggle('on', v); b.setAttribute('aria-pressed', v); });
     return d;
   };
-  const names = pair('mn', '番号で表示', '名前で表示'), way = pair('mv', '横に並べる', '縦に並べる');
+  const names = pair('mn', '番号で表示', '名前で表示');
   const change = (n, m) => editMarks(id, l => l.map((o, k) => (k === n ? { ...o, ...m } : o)));
   const order = btn('時間の順に並べ直す', () => editMarks(id, l => [...l].sort((p, q) => p.t - q.t)));
   let was = null;
   const draw = () => {
     const mk = cur().mk || [], key = JSON.stringify([mk.length, mk.map(m => m.t)]);
-    names.show(); way.show();
+    names.show();
     opts.hidden = !mk.length;
     order.hidden = mk.every((m, n) => !n || mk[n - 1].t <= m.t);
     if (key !== was) {
@@ -2938,7 +2937,7 @@ function marksPanel(id, a, jump) {
     [...list.children].forEach((r, n) => { const inp = r.querySelector('input'); if (document.activeElement !== inp) inp.value = mk[n].n || ''; });
   };
   box.className = 'marks'; list.className = 'mark-list';
-  opts.className = 'mark-opts'; opts.append(names, way);
+  opts.className = 'mark-opts'; opts.append(names);
   box.append(btn('＋ この位置を覚える', () => addMark(id, a.currentTime)), list, order, opts);
   marksUI = { draw };
   draw();

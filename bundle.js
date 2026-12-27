@@ -69,7 +69,7 @@ const mediaRef = it => ({ f: it.f, ft: it.ft, fn: str(it.fn, 200), ...(Number.is
 // 動画の覚えた位置と、ボタンの出し方
 function cleanMarks(it) {
   const mk = (Array.isArray(it.mk) ? it.mk : []).filter(m => m && num(m.t) && m.t >= 0).slice(0, 200).map(m => ({ t: m.t, ...(typeof m.n === 'string' && m.n.trim() ? { n: str(m.n, 60) } : {}) }));
-  return mk.length ? { mk, ...(it.mn ? { mn: 1 } : {}), ...(it.mv ? { mv: 1 } : {}) } : {};
+  return mk.length ? { mk, ...(it.mn ? { mn: 1 } : {}) } : {};
 }
 
 function cleanItem(it, media) {
