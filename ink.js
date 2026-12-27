@@ -280,6 +280,12 @@ export function itemSvg(it, dark = night) {
     b.append(el('circle', { cx, cy, r: r * 1.7, fill: 'transparent' }), el('circle', { cx, cy, r, fill: '#2f7cf6', stroke: '#fff', 'stroke-width': r / 7 }),
       el('path', { d: `M${cx - r * 0.3} ${cy - r * 0.5}L${cx + r * 0.55} ${cy}L${cx - r * 0.3} ${cy + r * 0.5}Z`, fill: '#fff' }));
     g.appendChild(b);
+    if (f) { // 動画：下の端に再生位置のバー。触った所から再生する（書き出す PDF には入らない）
+      const k = seekSize(it), y = it.y + it.h - k.h / 2, x = it.x + k.pad, t = Math.max(1, k.h * 0.16), s = el('g', { class: 'media-seek' });
+      s.append(el('rect', { x: it.x, y: it.y + it.h - k.h, width: it.w, height: k.h, fill: 'rgba(20,24,31,.72)' }),
+        el('rect', { x, y: y - t / 2, width: it.w - k.pad * 2, height: t, rx: t / 2, fill: 'rgba(255,255,255,.6)' }), el('circle', { cx: x, cy: y, r: k.h * 0.27, fill: '#fff' }));
+      g.appendChild(s);
+    }
     g.dataset.id = it.id;
     return g;
   }
@@ -290,6 +296,9 @@ export function itemSvg(it, dark = night) {
   e.dataset.id = it.id;
   return e;
 }
+
+// 動画の下の端に出す、再生位置のバーの高さと左右のすき間
+export const seekSize = it => ({ h: Math.min(16, it.h * 0.3), pad: Math.min(9, it.w * 0.08) });
 
 export function drawSvg(svg, items, dark = night) {
   svg.textContent = '';

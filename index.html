@@ -30,7 +30,7 @@
     <p id="unfiled" class="unfiled-note" hidden></p>
     <ul id="docList" class="doc-list"></ul>
     <button id="leftMedia" class="btn left-media" hidden></button>
-    <p class="app-ver">ks_note ver1.9.3<span id="offline"></span></p>
+    <p class="app-ver">ks_note ver1.9.4<span id="offline"></span></p>
     <div id="empty" class="empty">
       <p class="big">台本PDFを開くか、白いノートを作って、Apple Pencilで書き込みます。</p>
       <p>新しい稿が届いたら、台本を開いて「新しい稿へ移す」。書き込みを対応するページの同じ場所に移します。</p>
@@ -111,8 +111,8 @@
     <hr>
     <label class="mi">新しい稿へ移す…<input id="newVersion" type="file" accept="application/pdf" hidden></label>
     <button class="mi" id="mQlist">Qリスト</button>
-    <button class="mi" id="mBlank">ノートのページを足す…</button>
-    <label class="mi">画像・PDFをページとして足す…<input id="addFile" type="file" multiple hidden></label>
+    <button class="mi" id="mBlank">ノートのページを追加…</button>
+    <label class="mi">画像・PDFをページとして追加…<input id="addFile" type="file" multiple hidden></label>
     <label class="mi">今のページに写真を貼る…<input id="addPhoto" type="file" accept="image/*" hidden></label>
     <button class="mi" id="mVersions">版の履歴</button>
     <button class="mi" id="mImport">PDF内の書き込みを取り込む</button>
@@ -262,7 +262,7 @@
     <h1>タイムテーブル</h1>
     <div class="spacer"></div>
     <div class="group"><button id="ttMinus" class="btn icon" aria-label="小さく">−</button><button id="ttFit" class="btn tt-fit" aria-label="幅に合わせる">100%</button><button id="ttPlus" class="btn icon" aria-label="大きく">＋</button></div>
-    <button id="ttAdd" class="btn">足す</button>
+    <button id="ttAdd" class="btn">追加</button>
     <button id="ttClose" class="btn primary">閉じる</button>
   </header>
   <div id="ttTabs" class="tt-tabs" hidden></div>
@@ -275,7 +275,7 @@
     <h1>仕込図</h1>
     <div class="spacer"></div>
     <div class="group"><button id="plMinus" class="btn icon" aria-label="小さく">−</button><button id="plFit" class="btn tt-fit" aria-label="幅に合わせる">100%</button><button id="plPlus" class="btn icon" aria-label="大きく">＋</button></div>
-    <button id="plAdd" class="btn">足す</button>
+    <button id="plAdd" class="btn">追加</button>
     <button id="plClose" class="btn primary">閉じる</button>
   </header>
   <div id="plTabs" class="tt-tabs" hidden></div>
