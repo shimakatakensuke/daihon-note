@@ -249,6 +249,11 @@ svg.ink .lock-btn, svg.ink .lock-btn * { pointer-events: auto; }
 .lock-btn.on .face { fill: #3b4352; stroke: #fff; stroke-width: 1; }
 .lock-btn.on .body { fill: #fff; }
 .lock-btn.on .bow { stroke: #fff; }
+/* 覚えた位置のボタン：下の台本の字が透けて読めるように半透明。字は濃くして読めるままにする */
+svg.ink .mark-btn rect { fill: #2f7cf6; fill-opacity: .24; stroke: #2f7cf6; stroke-opacity: .6; stroke-width: 1; }
+svg.ink .mark-btn text { fill: #0a3a8c; stroke: rgba(255,255,255,.85); stroke-width: 3px; stroke-linejoin: round; paint-order: stroke; }
+.paper-black svg.ink .mark-btn rect { fill-opacity: .34; }
+.paper-black svg.ink .mark-btn text { fill: #dbe8ff; stroke: rgba(18,18,18,.85); }
 svg.ink .mark-add:not(.playing), svg.ink .media-open .ic-stop, svg.ink .media-open.playing .ic-play { display: none; }
 svg.ink .media-open.playing .ic-stop { display: inline; }
 svg.ink .media-open.playing .ring { fill: #d6262b; }
