@@ -1,7 +1,7 @@
 // タイムテーブルと仕込図。台本ごとに覚え、上の帯のボタンですぐ開く
 // 1件: { id, k:'pic'|'file', label:付けた名前（仕込図だけ）, name, size, type:'pdf'|'img', blob }
-//   pic: 写真・スクショ・カメラの絵。保存するファイル（.ks）の中にも入る
-//   file: 選んだファイル。.ks には名前と大きさだけを入れる（リンク）。blob はこの端末ですぐ開くための控えで、別の端末では null になる
+//   pic: 画像（写真・スクショ・カメラなど）。保存するファイル（.ks）の中にも入る
+//   file: 選んだ PDF（前の版では画像も）。.ks には名前と大きさだけを入れる（リンク）。blob はこの端末ですぐ開くための控えで、別の端末では null になる
 import * as db from './db.js';
 import { openPdf, renderPage, renderPart } from './lib.js';
 import { isZip, readZip } from './zip.js';
@@ -53,28 +53,18 @@ async function load(docId) {
 const save = async () => { await hooks.put(doc, list); };
 
 // ---- 選ぶ ----
-// old: 入れ替えるもの
-async function choose(old) {
-  const box = el('div', 'choices');
-  const add = (kind, title, note, set) => {
-    const l = el('label', 'btn two', title), f = el('input');
-    f.type = 'file'; f.hidden = true; Object.assign(f, set);
-    if (set.capture) f.setAttribute('capture', set.capture);
-    f.onchange = () => { if (f.files.length) hooks.closeDlg({ kind, files: [...f.files] }); };
-    l.append(el('small', '', note), f);
-    box.append(l);
-  };
-  const many = !old;
-  add('file', 'ファイルから', 'PDFか画像。保存するときは、ファイルの名前だけを入れます（リンク）', { accept: 'application/pdf,.pdf,image/*', multiple: many });
-  if (!old) {
-    add('pic', '写真から', '保存するときに、絵も一緒に入ります', { accept: 'image/*', multiple: true });
-    add('shot', 'スクショから', '写真の「スクリーンショット」から選びます。絵も一緒に保存します', { accept: 'image/*', multiple: true });
-    add('cam', 'カメラで撮る', '撮った写真も一緒に保存します', { accept: 'image/*', capture: 'environment' });
-  }
-  const r = await hooks.ask(old ? `「${title(old)}」の新しいファイルを選んでください。` : `${hooks.word}を、どこから入れますか？`, [{ label: 'やめる', value: null }], { body: box });
-  if (r) await take(r.kind, r.files, old);
+// 押すと、すぐ端末の選択メニュー（iPad では、写真ライブラリ・写真を撮る・ファイルを選択）が出る。old: 入れ替えるもの
+const picker = el('input');
+picker.type = 'file'; picker.hidden = true; picker.accept = 'application/pdf,.pdf,image/*';
+scr.after(picker);
+function choose(old) {
+  picker.multiple = !old;
+  picker.value = '';
+  picker.onchange = () => { if (picker.files.length) take([...picker.files], old).catch(console.error); };
+  picker.click();
 }
-async function take(kind, files, old) {
+// PDF は名前だけを .ks に入れるリンク、画像は中身も .ks に入れる
+async function take(files, old) {
   const id = doc, got = [], bad = [];
   hooks.busy(`${hooks.word}を読み込んでいます…`, 0.5);
   try {
@@ -82,12 +72,14 @@ async function take(kind, files, old) {
       const pdf = hooks.isPdf(f);
       if (!pdf && !hooks.isPic(f)) { bad.push(`「${f.name}」は開けない形式です。Excel や Word は、先に PDF にしてください。`); continue; }
       try {
-        if (kind === 'file') {
-          if (pdf) (await openPdf(await f.arrayBuffer())).destroy(); // 開けるかを確かめる
-          got.push({ id: db.uid(), k: 'file', name: f.name.slice(0, 200), size: f.size, type: pdf ? 'pdf' : 'img', blob: new Blob([await f.arrayBuffer()], { type: f.type || (pdf ? 'application/pdf' : '') }) });
+        if (pdf) {
+          (await openPdf(await f.arrayBuffer())).destroy(); // 開けるかを確かめる
+          got.push({ id: db.uid(), k: 'file', name: f.name.slice(0, 200), size: f.size, type: 'pdf', blob: new Blob([await f.arrayBuffer()], { type: 'application/pdf' }) });
         } else {
-          const d = new Date(), blob = await hooks.toPic(f), word = { pic: '写真', shot: 'スクショ', cam: 'カメラ' }[kind];
-          got.push({ id: db.uid(), k: 'pic', name: `${word} ${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`, size: blob.size, type: 'img', blob });
+          const d = new Date(), blob = await hooks.toPic(f), own = f.name.replace(/\.[^.]*$/, '').slice(0, 100);
+          // 写真の「IMG_1234」や、撮ったばかりの「image」は、名前として役に立たないので日時にする
+          const name = own && !/^(img|image|photo|dsc|pxl)[-_ ]?[-_\d]*$|^[\da-f-]{30,}$/i.test(own) ? own : `写真 ${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+          got.push({ id: db.uid(), k: 'pic', name, size: blob.size, type: 'img', blob });
         }
       } catch (e) { console.error(e); bad.push(`「${f.name}」を開けませんでした。${/password/i.test(e?.name + e?.message) ? 'パスワードの付いた PDF は使えません。' : ''}`); }
     }
