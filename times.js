@@ -141,7 +141,7 @@ async function open(to) {
   zoom = at?.zoom || 1; size();
   const tabs = $('Tabs');
   tabs.hidden = !hooks.names || list.length < 2; // 2枚以上あれば、名前を押してすぐ切り替える
-  tabs.replaceChildren(...list.map(e => { const b = el('button', 'btn', title(e)); b.onclick = () => { box.scrollTop = [...inner.children].find(v => v.dataset.id === e.id)?.offsetTop || 0; }; return b; }));
+  tabs.replaceChildren(...list.map(e => { const b = el('button', 'btn'); b.append(el('span', '', title(e).replace(/\.pdf$/i, ''))); b.onclick = () => { box.scrollTop = [...inner.children].find(v => v.dataset.id === e.id)?.offsetTop || 0; }; return b; }));
   for (const e of list) {
     const sec = el('section', 'tt-one'), cap = el('div', 'tt-cap'), x = el('button', 'btn', '外す');
     sec.dataset.id = e.id;

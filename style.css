@@ -647,6 +647,8 @@ svg.ink .on-red text { fill: #d8232a; font-weight: 700; font-family: system-ui, 
 .bar.tools .pl-btn { right: 50px; }
 .tt-page canvas.tt-part { position: absolute; }
 .tt-tabs { display: flex; flex: none; gap: 8px; padding: 8px 12px; overflow-x: auto; background: var(--bar); }
-.tt-tabs .btn { flex: none; min-height: 44px; max-width: 240px; padding: 0 16px; }
+.tt-tabs .btn { flex: none; min-height: 44px; max-width: 240px; padding: 4px 14px; }
+/* 長い名前は2行まで。隣のタブに重ならないように、はみ出す分は切る */
+.tt-tabs .btn span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-width: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.3; text-align: center; }
 .tt-kinds { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .tt-kinds .btn { flex: 1; min-width: 72px; min-height: 44px; }
