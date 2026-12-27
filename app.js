@@ -5,7 +5,7 @@ import { readPageAnnots, countAnnots, exportPdf, appendPages, removePage, blankP
 import * as mig from './migrate.js';
 import { isBundle, packDoc, unpackDoc, usedMedia, linkLocal, peekDoc } from './bundle.js';
 import { cleanShape, aimLine } from './shapes.js';
-import { initPalette, recolorPalette } from './palette.js';
+import { initPalette, recolorPalette, startDrag } from './palette.js';
 import { openOverview, closeOverview } from './overview.js';
 import * as cue from './q.js';
 import * as shelf from './shelf.js';
@@ -69,7 +69,7 @@ function ask(msg, buttons, opt = {}) {
       e.onclick = () => done(b.value === '__input' ? inp.value : b.value);
       bb.appendChild(e);
     }
-    inp.onkeydown = e => { if (e.key === 'Enter') { const p = buttons.find(b => b.primary); if (p) done(p.value === '__input' ? inp.value : p.value); } };
+    inp.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { const p = buttons.find(b => b.primary); if (p) done(p.value === '__input' ? inp.value : p.value); } };
     $('dlg').hidden = false;
     if (!inp.hidden) setTimeout(() => inp.focus(), 50);
     st.closeDlg = done;
@@ -2896,6 +2896,86 @@ function toggleSound(it, from) {
 // ---- 動画・音の始まりと終わり（▶ の長押しで開く） ----
 const clock = t => `${Math.floor(t / 60)}:${(Math.floor(t % 60 * 10) / 10).toFixed(1).padStart(4, '0')}`;
 let soundEdit = false; // 音の画面を開いているか
+// 左上の窓の右側の「言葉」。登録した言葉を、左の番号の行へドラッグすると名前になる。全部の台本で共通
+function wordsBox(setName) {
+  const box = document.createElement('div'), head = document.createElement('div'), list = document.createElement('div'), add = document.createElement('button'), edit = document.createElement('button');
+  let words = [], editing = false;
+  box.className = 'words'; head.className = 'words-head'; list.className = 'words-list';
+  add.className = edit.className = 'btn'; add.textContent = '＋ 言葉'; add.setAttribute('aria-label', '言葉を登録する');
+  const rowAt = (x, y) => document.elementFromPoint(x, y)?.closest('.mark-row');
+  // 縦に動かしたら一覧のスクロール、横に動かすか少し押し続けたらドラッグ。ペンはいつもドラッグ
+  const dragOn = (c, w) => {
+    let wait = null, held = false;
+    const start = e => {
+      wait = null; held = true;
+      const ghost = document.createElement('div');
+      ghost.className = 'word-ghost'; ghost.textContent = w;
+      let row = null;
+      const over = ev => { const r = rowAt(ev.clientX, ev.clientY); if (r !== row) { row?.classList.remove('over'); r?.classList.add('over'); row = r; } };
+      const off = () => { row?.classList.remove('over'); held = false; for (const n of ['pointerup', 'pointercancel']) c.removeEventListener(n, off); c.removeEventListener('pointermove', over); };
+      c.addEventListener('pointermove', over);
+      startDrag({ button: 0, pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY, preventDefault() {} }, c, ghost, (x, y) => {
+        const r = rowAt(x, y);
+        if (r) setName([...r.parentNode.children].indexOf(r), w);
+        else if (document.elementFromPoint(x, y)?.closest('#player')) toast('左の番号の行へドラッグしてください', 1600);
+        else wordDrop.drop(w, x, y); // 台本の上なら、文字として置く
+      }, '#fff');
+      for (const n of ['pointerup', 'pointercancel']) c.addEventListener(n, off);
+      over(e);
+    };
+    const drop = () => { if (wait) { clearTimeout(wait.t); wait = null; return true; } return false; };
+    c.addEventListener('pointerdown', e => {
+      if (e.button || editing || held) return;
+      if (e.pointerType !== 'touch') { e.preventDefault(); start(e); return; }
+      wait = { id: e.pointerId, x: e.clientX, y: e.clientY, t: setTimeout(() => start(e), 250) };
+    });
+    c.addEventListener('pointermove', e => {
+      if (!wait || e.pointerId !== wait.id) return;
+      const dx = Math.abs(e.clientX - wait.x), dy = Math.abs(e.clientY - wait.y);
+      if (Math.hypot(dx, dy) < 6) return;
+      drop();
+      if (dx > dy * 0.8 || list.scrollHeight <= list.clientHeight) start(e);
+    });
+    c.addEventListener('pointerup', () => { if (drop()) toast('左の番号の行へドラッグしてください', 1600); });
+    c.addEventListener('pointercancel', drop);
+    let t0 = null;
+    c.addEventListener('touchstart', e => { t0 = e.touches[0]; }, { passive: true });
+    c.addEventListener('touchmove', e => { // 横へ動かし始めたら、スクロールに取られないようにする
+      const t = e.touches[0], pen = t.touchType === 'stylus';
+      if (held || pen || list.scrollHeight <= list.clientHeight || (t0 && Math.abs(t.clientX - t0.clientX) > Math.abs(t.clientY - t0.clientY) * 0.8)) e.preventDefault();
+    }, { passive: false });
+  };
+  const draw = () => {
+    edit.textContent = editing ? '完了' : '整理'; edit.hidden = !words.length;
+    if (!words.length) { const p = document.createElement('p'); p.textContent = 'よく使う名前を登録すると、ここに並びます。'; list.replaceChildren(p); return; }
+    list.replaceChildren(...words.map(w => {
+      const c = document.createElement('div'), s = document.createElement('span');
+      c.className = 'word'; s.textContent = w; c.append(s);
+      if (editing) {
+        const x = document.createElement('button');
+        x.textContent = '×'; x.setAttribute('aria-label', `「${w}」を消す`);
+        x.onclick = () => { words = words.filter(v => v !== w); if (!words.length) editing = false; keep(); };
+        c.append(x);
+      } else dragOn(c, w);
+      return c;
+    }));
+  };
+  const keep = () => { draw(); db.putNames(words).catch(err => { console.error(err); say('言葉を保存できませんでした。'); }); };
+  add.onclick = async () => {
+    const v = await ask('登録する言葉を入れてください。\n「、」で区切ると、まとめて登録できます。\n登録した言葉は、どの台本でも使えます。', [{ label: 'やめる', value: null }, { label: '登録する', value: '__input', primary: true }], { input: '' });
+    if (!v) return;
+    const more = v.split(/[、,，\n]/).map(s => s.trim().slice(0, 60)).filter(Boolean), old = words.length;
+    words = [...new Set([...words, ...more])].slice(0, 300);
+    keep();
+    if (words.length > old) list.scrollTop = list.scrollHeight;
+  };
+  edit.onclick = () => { editing = !editing; draw(); };
+  head.append(add, edit); box.append(head, list);
+  draw();
+  db.getNames().then(l => { words = [...new Set([...l, ...words])]; draw(); }).catch(console.error);
+  return box;
+}
+
 // 左上の窓の「覚えた位置」。a: 動画か音、jump(t): その位置から再生
 let marksUI = null; // { draw }
 function marksPanel(id, a, jump) {
@@ -2920,7 +3000,6 @@ function marksPanel(id, a, jump) {
     if (key !== was) {
       const y = list.scrollTop, more = was !== null && mk.length > JSON.parse(was)[0];
       was = key;
-      list.hidden = !mk.length;
       list.replaceChildren(...mk.map((m, n) => {
         const r = document.createElement('div'), t = document.createElement('b'), inp = document.createElement('input');
         const nudge = d => () => { const v = Math.max(0, Math.round((cur().mk[n].t + d) * 100) / 100); a.pause(); a.currentTime = v; change(n, { t: v }); };
@@ -2932,13 +3011,18 @@ function marksPanel(id, a, jump) {
         r.firstChild.classList.add('primary');
         return r;
       }));
+      if (!mk.length) { const p = document.createElement('p'); p.textContent = '覚えた位置が、ここに並びます。'; list.append(p); }
       list.scrollTop = more ? list.scrollHeight : y; // 覚えたばかりのものが見えるように
     }
-    [...list.children].forEach((r, n) => { const inp = r.querySelector('input'); if (document.activeElement !== inp) inp.value = mk[n].n || ''; });
+    [...list.querySelectorAll('.mark-row')].forEach((r, n) => { const inp = r.querySelector('input'); if (document.activeElement !== inp) inp.value = mk[n].n || ''; });
   };
   box.className = 'marks'; list.className = 'mark-list';
   opts.className = 'mark-opts'; opts.append(names);
-  box.append(btn('＋ この位置を覚える', () => addMark(id, a.currentTime)), list, order, opts);
+  const cols = document.createElement('div'), left = document.createElement('div');
+  cols.className = 'mark-cols'; left.className = 'mark-left';
+  left.append(btn('＋ この位置を覚える', () => addMark(id, a.currentTime)), list);
+  cols.append(left, wordsBox((n, w) => { change(n, { n: w }); const inp = list.children[n]?.querySelector('input'); if (inp) inp.value = w; }));
+  box.append(cols, order, opts);
   marksUI = { draw };
   draw();
   return box;
@@ -3059,6 +3143,7 @@ function placePlayer() {
   const bar = document.querySelector('.screen:not([hidden]) .bar');
   $('player').style.top = `${(bar?.getBoundingClientRect().bottom || 0) + 10}px`;
 }
+new ResizeObserver(() => requestAnimationFrame(placePlayer)).observe(document.querySelector('.bar.tools'), { box: 'border-box' }); // 向きを変えて帯の高さが変わったあとに合わせる
 window.addEventListener('resize', placePlayer);
 let playerEnd = null;
 function closePlayer() {

@@ -99,6 +99,11 @@ const SYMBOLS = '__symbols';
 export const getSymbols = async () => (await tx('notes', 'readonly', s => req(s.get(SYMBOLS)))) || [];
 export const putSymbols = list => tx('notes', 'readwrite', s => { s.put(list, SYMBOLS); });
 
+// 動画と音の番号に付ける名前の言葉（全部の台本で共通）
+const NAMES = '__names';
+export const getNames = async () => (await tx('notes', 'readonly', s => req(s.get(NAMES)))) || [];
+export const putNames = list => tx('notes', 'readwrite', s => { s.put(list, NAMES); });
+
 // 読み取りで直した言葉と、その字の形（全部の台本で共通）
 const WORDS = '__words';
 // 保存ボタンの保存先フォルダ（フォルダを選べるブラウザだけ）
