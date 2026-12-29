@@ -55,7 +55,7 @@ export function place(bs, { x, y, W, H, dir, gap, s }) {
   return { at: at.map(([a, b]) => [a - left, b]), fit: over <= left + 0.01 };
 }
 
-// hooks: top() 窓を置ける上の端、get() 前に選んだ並べ方、keep(並べ方)、add(ページの要素, 文字の書き込み) 決定したとき
+// hooks: top() 窓を置ける上の端、get() 前に選んだ並べ方、keep(並べ方)、back() 窓が閉じたとき、add(ページの要素, 文字の書き込み) 決定したとき
 export function initLay(hooks) {
   const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
   const btn = (text, fn, cls = '') => { const b = make('button', `btn ${cls}`, text); b.onclick = fn; return b; };
@@ -103,7 +103,7 @@ export function initLay(hooks) {
     return out;
   }
   const opener = make('button'), win = floatWin({ box, head, btn: opener, close: x, top: hooks.top, left: () => 0, onOpen() { /* 位置は open で決める */ } });
-  function close() { win.close(); now?.view.remove(); now = null; }
+  function close() { win.close(); if (!now) return; now.view.remove(); now = null; hooks.back(); }
   x.onclick = close;
   return {
     close,

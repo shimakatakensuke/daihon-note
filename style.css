@@ -318,6 +318,8 @@ iframe.clip { aspect-ratio: 16 / 9; border: 0; }
 
 /* 映像の小窓（左上） */
 .player { display: flex; flex-direction: column; max-height: calc(100% - 130px); position: fixed; z-index: 30; left: calc(12px + env(safe-area-inset-left, 0px)); width: min(380px, calc(100vw - 24px)); padding: 6px 10px 10px; background: var(--bar); border-radius: 12px; box-shadow: 0 10px 34px rgba(0,0,0,.5); }
+.player.away, .player.away * { pointer-events: none; }
+.player.away { opacity: 0; }
 #playerBody { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .player-head { flex: none; display: flex; align-items: center; gap: 8px; }
 .player-head span { flex: 1; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

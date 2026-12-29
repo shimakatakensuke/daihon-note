@@ -3059,9 +3059,20 @@ function marksPanel(id, a, jump) {
     const marks = (cur().mk || []).map(m => ({ ...m })), ghost = document.createElement('div');
     ghost.className = 'cal-ghost'; ghost.style.fontSize = `${wordDrop.size()}px`;
     ghost.textContent = markLabel(marks[0], 0, st.lay.kind) + (marks.length > 1 ? ` ほか${marks.length - 1}個` : '');
-    let dx = 0;
-    startDrag(e, all, ghost, (x, y) => { if (document.elementFromPoint(x, y)?.closest('.page')) dropMarks(marks, x, y, dx); else toast('ここから台本までドラッグしてください', 1800); }, wordDrop.color());
+    // 動かしはじめたら窓を隠して、下の台本にも置けるようにする。隠した窓は、置いたあと「決定」で閉じ、やめたら戻す
+    const win = $('player');
+    let dx = 0, moved = false, placed = false;
+    startDrag(e, all, ghost, (x, y) => { if (moved && document.elementFromPoint(x, y)?.closest('.page')) placed = dropMarks(marks, x, y, dx); else toast('ここから台本までドラッグしてください', 1800); }, wordDrop.color());
     dx = ghost.offsetWidth / 2 - 4;
+    const move = v => { if (moved || v.pointerId !== e.pointerId || Math.hypot(v.clientX - e.clientX, v.clientY - e.clientY) < 8) return; moved = true; a.pause(); win.classList.add('away'); };
+    const end = v => {
+      if (v.pointerId !== e.pointerId) return;
+      all.removeEventListener('pointermove', move);
+      for (const n of ['pointerup', 'pointercancel']) all.removeEventListener(n, end);
+      if (!placed) win.classList.remove('away');
+    };
+    all.addEventListener('pointermove', move);
+    for (const n of ['pointerup', 'pointercancel']) all.addEventListener(n, end); // startDrag の後に入れるので、置いたあとに動く
   });
   const acts = document.createElement('div');
   acts.className = 'mark-acts'; acts.append(btn('＋ 位置を覚える', () => addMark(id, a.currentTime), 'この位置を覚える'), all);
@@ -3208,10 +3219,11 @@ function closePlayer() {
   if (v) { v.onerror = null; v.pause(); v.removeAttribute('src'); v.load(); }
   $('playerBody').textContent = '';
   $('player').hidden = true;
+  $('player').classList.remove('away');
 }
 $('playerClose').onclick = closePlayer;
 function openPlayer(title, ...nodes) {
-  closePlayer();
+  closePlayer(); lay.close();
   $('playerTitle').textContent = title;
   $('playerBody').append(...nodes);
   $('player').hidden = false;
@@ -3653,9 +3665,11 @@ const lay = initLay({
   top: underBar,
   get: () => st.lay,
   keep(v) { st.lay = v; savePrefs(); },
+  back: () => $('player').classList.remove('away'),
   add(page, list) {
     if (!page.isConnected) { toast('台本が変わったので、置けませんでした', 1800); return; }
     closeTextEdit();
+    if (!$('player').hidden) closePlayer(); // 決定したら、動画や音の窓も閉じる
     const gs = new Map(); // 字と四角の組
     for (const it of list) if (it.g != null && !gs.has(it.g)) gs.set(it.g, db.uid());
     addItems(+page.dataset.i, list.map(it => ({ ...it, id: db.uid(), ...(it.g != null ? { g: gs.get(it.g) } : {}) })));
@@ -3664,9 +3678,10 @@ const lay = initLay({
 // dx: 指から、文字の左の端まで（画面のpx）
 function dropMarks(marks, cx, cy, dx) {
   const at = dropAt(cx, cy);
-  if (!at) return;
+  if (!at) return false;
   const s = width('text'), z = st.sizes[at.i];
   lay.open({ page: st.pageEls[at.i], W: z.w, H: z.h, x: at.x - dx / pageScale(at.i), y: at.y - s * 0.65, s, c: st.hues.pen, bc: markCol(), marks, cx, cy });
+  return true;
 }
 
 // ---------------- カレンダー ----------------
