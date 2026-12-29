@@ -424,6 +424,21 @@ iframe.clip { aspect-ratio: 16 / 9; border: 0; }
 /* 番号の欄の右に、登録した言葉を縦に並べる */
 .player:has(.words) { width: min(560px, calc(100vw - 24px)); }
 .mark-cols { display: grid; grid-template-columns: minmax(0, 1fr) 154px; gap: 8px; }
+.mark-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.mark-acts .btn { padding: 0 4px; font-size: 14px; white-space: nowrap; }
+.mark-all { background: #23509c; cursor: grab; touch-action: none; }
+.mark-all:disabled { opacity: .4; }
+/* 名前をまとめて並べる窓と、置く前の見本 */
+.lay { z-index: 46; width: 320px; max-width: calc(100vw - 16px); display: flex; flex-direction: column; gap: 8px; }
+.lay[hidden], .lay [hidden] { display: none; }
+.lay .seg .btn { padding: 0 4px; font-size: 15px; }
+.lay .seg.three { grid-template-columns: 1fr 1fr 1.3fr; }
+.lay-gap { display: flex; align-items: center; gap: 10px; font-size: 15px; }
+.lay-gap input { flex: 1; min-width: 0; height: 44px; margin: 0; accent-color: var(--accent); }
+.lay-gap b { width: 30px; text-align: right; font-variant-numeric: tabular-nums; }
+.lay p { margin: 0; color: #ffb4ab; font-size: 13px; line-height: 1.5; }
+.lay-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.lay-view { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .mark-left { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .words { position: relative; min-width: 0; min-height: 150px; }
 .words-head { display: flex; gap: 4px; height: 44px; }

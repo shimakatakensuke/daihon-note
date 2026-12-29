@@ -13,6 +13,7 @@ import * as shelf from './shelf.js';
 import { openHelp, setTips } from './help.js';
 import { openCompare, destOf } from './compare.js';
 import { initCalc, floatWin, quick } from './calc.js';
+import { initLay, cleanLay, label as markLabel } from './lay.js';
 import { initToc, moveToc } from './toc.js';
 import { LOOKS, paint } from './paper.js';
 import { Trail } from './stroke.js';
@@ -84,7 +85,7 @@ function busy(msg, frac) {
   $('busyBar').style.width = `${Math.round((frac || 0) * 100)}%`;
 }
 const tick = () => new Promise(r => setTimeout(r, 0));
-const show = id => { for (const s of ['home', 'viewer', 'review', 'overview', 'qlist']) $(s).hidden = s !== id; if (id !== 'viewer') onWin.close(); };
+const show = id => { for (const s of ['home', 'viewer', 'review', 'overview', 'qlist']) $(s).hidden = s !== id; if (id !== 'viewer') { onWin.close(); lay.close(); } };
 const fmtDate = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const stem = name => name.replace(/\.pdf$/i, '');
 
@@ -100,11 +101,12 @@ function loadPrefs() {
       st.wis[k] = [0, 1, 2].includes(p.wis?.[k]) ? p.wis[k] : [0, 1, 2].includes(p.wi) ? p.wi : 1;
     }
     st.saveTo = ['share', 'dl', 'dir', 'place'].includes(p.saveTo) ? p.saveTo : null;
+    st.lay = cleanLay(p.lay);
     Object.assign(st, { tool: WIDTHS[p.tool] || ['select', 'hand'].includes(p.tool) ? p.tool : 'pen', penOnly: p.penOnly ?? true, palOpen: p.palOpen ?? true, copyMedia: p.copyMedia === true, tips: p.tips === true, paperCol: LOOKS.includes(p.paperCol) ? p.paperCol : 'white' });
   }
 }
 function savePrefs() {
-  try { localStorage.setItem('daihon-prefs', JSON.stringify({ tool: st.tool, cols: st.cols, hues: st.hues, ws: st.ws, wis: st.wis, penOnly: st.penOnly, palOpen: st.palOpen, copyMedia: st.copyMedia, saveTo: st.saveTo, paperCol: st.paperCol, tips: st.tips })); } catch (e) { /* 使えない環境 */ }
+  try { localStorage.setItem('daihon-prefs', JSON.stringify({ tool: st.tool, cols: st.cols, hues: st.hues, ws: st.ws, wis: st.wis, penOnly: st.penOnly, palOpen: st.palOpen, copyMedia: st.copyMedia, saveTo: st.saveTo, paperCol: st.paperCol, tips: st.tips, lay: st.lay })); } catch (e) { /* 使えない環境 */ }
 }
 
 // ---- ファイルに保存していない書き込み ----
@@ -1574,7 +1576,7 @@ for (const n of ['fullscreenchange', 'webkitfullscreenchange']) document.addEven
 document.addEventListener('pointerdown', e => { if (!$('menu').hidden && !e.target.closest('#menu, #menuBtn')) $('menu').hidden = true; });
 $('back').onclick = async () => {
   closeTextEdit();
-  stopSound(); closePlayer(); closePop(); calc.close(); cal.close(); find.close(); onWin.close();
+  stopSound(); closePlayer(); closePop(); calc.close(); cal.close(); find.close(); onWin.close(); lay.close();
   if (st.doc?.kind === 'note') { try { st.doc.thumb = await noteThumb(); } catch (e) { console.error(e); } }
   await saveNow(); st.doc = null; st.pdf?.destroy?.(); st.pdf = null; io?.disconnect(); $('pages').textContent = ''; renderHome(); };
 $('mRename').onclick = async () => {
@@ -3022,7 +3024,7 @@ function marksPanel(id, a, jump) {
   const draw = () => {
     const mk = cur().mk || [], key = JSON.stringify([mk.length, mk.map(m => m.t)]);
     names.show();
-    opts.hidden = !mk.length;
+    opts.hidden = all.disabled = !mk.length;
     order.hidden = mk.every((m, n) => !n || mk[n - 1].t <= m.t);
     if (key !== was) {
       const y = list.scrollTop, more = was !== null && mk.length > JSON.parse(was)[0];
@@ -3048,7 +3050,22 @@ function marksPanel(id, a, jump) {
   opts.className = 'mark-opts'; opts.append(names); foot.className = 'mark-foot'; foot.append(order, opts);
   const cols = document.createElement('div'), left = document.createElement('div');
   cols.className = 'mark-cols'; left.className = 'mark-left';
-  left.append(btn('＋ この位置を覚える', () => addMark(id, a.currentTime)), withBar(list));
+  // 名前をまとめて台本へドラッグすると、文字で並ぶ
+  const all = btn('全部を台本へ', e => { if (!e.detail) toast('ここから台本までドラッグしてください', 1800); });
+  all.classList.add('mark-all'); all.prepend('⠿ '); all.setAttribute('aria-label', '名前を全部、台本へドラッグして文字で並べる');
+  all.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
+  all.addEventListener('pointerdown', e => {
+    if (e.button || all.disabled) return;
+    const marks = (cur().mk || []).map(m => ({ ...m })), ghost = document.createElement('div');
+    ghost.className = 'cal-ghost'; ghost.style.fontSize = `${wordDrop.size()}px`;
+    ghost.textContent = markLabel(marks[0], 0, st.lay.kind) + (marks.length > 1 ? ` ほか${marks.length - 1}個` : '');
+    let dx = 0;
+    startDrag(e, all, ghost, (x, y) => { if (document.elementFromPoint(x, y)?.closest('.page')) dropMarks(marks, x, y, dx); else toast('ここから台本までドラッグしてください', 1800); }, wordDrop.color());
+    dx = ghost.offsetWidth / 2 - 4;
+  });
+  const acts = document.createElement('div');
+  acts.className = 'mark-acts'; acts.append(btn('＋ 位置を覚える', () => addMark(id, a.currentTime), 'この位置を覚える'), all);
+  left.append(acts, withBar(list));
   cols.append(left, wordsBox((n, w) => { change(n, { n: w }); const inp = list.children[n]?.querySelector('input'); if (inp) inp.value = w; }));
   box.append(cols, foot);
   marksUI = { draw };
@@ -3630,6 +3647,25 @@ const wordDrop = {
   },
 };
 const calc = initCalc(wordDrop);
+
+// 動画と音の覚えた位置の名前を、まとめて文字で並べる。「決定」を押すまでは、見本だけを出す
+const lay = initLay({
+  top: underBar,
+  get: () => st.lay,
+  keep(v) { st.lay = v; savePrefs(); },
+  add(page, list) {
+    if (!page.isConnected) { toast('台本が変わったので、置けませんでした', 1800); return; }
+    closeTextEdit();
+    addItems(+page.dataset.i, list.map(it => ({ ...it, id: db.uid() })));
+  },
+});
+// dx: 指から、文字の左の端まで（画面のpx）
+function dropMarks(marks, cx, cy, dx) {
+  const at = dropAt(cx, cy);
+  if (!at) return;
+  const s = width('text'), z = st.sizes[at.i];
+  lay.open({ page: st.pageEls[at.i], W: z.w, H: z.h, x: at.x - dx / pageScale(at.i), y: at.y - s * 0.65, s, c: st.hues.pen, marks, cx, cy });
+}
 
 // ---------------- カレンダー ----------------
 const cal = initCalendar(wordDrop);
