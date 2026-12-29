@@ -13,6 +13,7 @@ import * as shelf from './shelf.js';
 import { openHelp, setTips } from './help.js';
 import { openCompare, destOf } from './compare.js';
 import { initCalc, floatWin, quick } from './calc.js';
+import { askWrite } from './write.js';
 import { initLay, cleanLay, label as markLabel } from './lay.js';
 import { initToc, moveToc } from './toc.js';
 import { LOOKS, paint } from './paper.js';
@@ -2498,6 +2499,15 @@ function recall(words, ss) {
   if (p) for (const w of words) if (Math.abs(w.n - ss.length) <= 1) { const e = shapeDist(w.p, p); if (e < d) { d = e; v = w.v; } }
   return v;
 }
+// 手書きの四角で文字を入れる。直した字は、Qリストと同じ所に覚える
+const writeText = opt => askWrite({
+  ...opt,
+  recall: async ss => recall(await db.getWords(), ss),
+  learn(ss, v) {
+    const p = shapeable(ss);
+    if (p) db.getWords().then(l => db.putWords([...l.filter(w => !(w.n === ss.length && shapeDist(w.p, p) < 0.02)), { v, n: ss.length, p }].slice(-300))).catch(console.error);
+  },
+});
 let reading = false;
 async function readQlist() {
   if (reading) return;
@@ -2991,7 +3001,10 @@ function wordsBox(setName) {
   };
   const keep = () => { draw(); db.putNames(words).catch(err => { console.error(err); say('言葉を保存できませんでした。'); }); };
   add.onclick = async () => {
-    const v = await ask('登録する言葉を入れてください。\n「、」で区切ると、まとめて登録できます。\n登録した言葉は、どの台本でも使えます。', [{ label: 'やめる', value: null }, { label: '登録する', value: '__input', primary: true }], { input: '' });
+    const pen = document.createElement('button');
+    pen.className = 'btn write-open'; pen.textContent = '✎ 手で書いて入れる';
+    pen.onclick = async () => { const v = await writeText({ title: '登録する言葉', value: $('dlgInput').value, next: '次の言葉', join: '、', max: 1000 }); if (v != null) $('dlgInput').value = v; };
+    const v = await ask('登録する言葉を入れてください。\n「、」で区切ると、まとめて登録できます。\n登録した言葉は、どの台本でも使えます。', [{ label: 'やめる', value: null }, { label: '登録する', value: '__input', primary: true }], { input: '', body: pen });
     if (!v) return;
     const more = v.split(/[、,，\n]/).map(s => s.trim().slice(0, 60)).filter(Boolean), old = words.length;
     words = [...new Set([...words, ...more])].slice(0, 300);
@@ -3036,7 +3049,7 @@ function marksPanel(id, a, jump) {
         inp.placeholder = '名前'; inp.maxLength = 60; inp.setAttribute('aria-label', `${n + 1}番の名前`);
         inp.onchange = () => change(n, { n: inp.value.trim() || undefined });
         inp.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) inp.blur(); };
-        r.append(btn(String(n + 1), () => jump(cur().mk[n].t), `${n + 1}番から再生`), inp, btn('−', nudge(-0.1), '0.1秒前へ'), t, btn('＋', nudge(0.1), '0.1秒後へ'), btn('×', () => editMarks(id, l => l.filter((_, k) => k !== n)), `${n + 1}番を消す`));
+        r.append(btn(String(n + 1), () => jump(cur().mk[n].t), `${n + 1}番から再生`), inp, btn('✎', async () => { const v = await writeText({ title: `${n + 1}番の名前`, value: cur().mk?.[n]?.n || '' }); if (v == null || cur().mk?.[n]?.t !== m.t) return; change(n, { n: v || undefined }); inp.value = v; }, `${n + 1}番の名前を手で書く`), btn('−', nudge(-0.1), '0.1秒前へ'), t, btn('＋', nudge(0.1), '0.1秒後へ'), btn('×', () => editMarks(id, l => l.filter((_, k) => k !== n)), `${n + 1}番を消す`));
         r.firstChild.classList.add('primary');
         return r;
       }));

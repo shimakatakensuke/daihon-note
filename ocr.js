@@ -136,7 +136,7 @@ export async function readInk(strokes) {
   if (!strokes.length) return '';
   const out = [];
   for (const line of splitLines(strokes)) out.push(await readCanvas(lineCanvas(line)));
-  return out.filter(Boolean).join(' ');
+  return out.filter(Boolean).join(' ').replace(/√/g, 'V'); // 台本では「√」は使わず、VTR などの V がこう読まれる
 }
 
 // 印刷された文字を読む。canvas の中の r（1行分の四角、画素）
