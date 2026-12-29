@@ -3,10 +3,10 @@ import { drawSvg, el } from './ink.js';
 import { floatWin } from './calc.js';
 
 const EDGE = 4; // 用紙の端との間（pt）
-export const LAY = { dir: 'row', kind: 'name', row: 14, col: 4 }; // row・col: 横と縦それぞれの間隔（pt）
+export const LAY = { dir: 'row', kind: 'name', row: 14, col: 4, box: false }; // row・col: 横と縦それぞれの間隔（pt）、box: 一つずつ四角で囲う
 export const cleanLay = p => {
   const gap = (v, d) => (Number.isFinite(v) && v >= 0 && v <= 100 ? v : d);
-  return { dir: p?.dir === 'col' ? 'col' : 'row', kind: ['name', 'num', 'both'].includes(p?.kind) ? p.kind : 'name', row: gap(p?.row, LAY.row), col: gap(p?.col, LAY.col) };
+  return { dir: p?.dir === 'col' ? 'col' : 'row', kind: ['name', 'num', 'both'].includes(p?.kind) ? p.kind : 'name', row: gap(p?.row, LAY.row), col: gap(p?.col, LAY.col), box: p?.box === true };
 };
 export const label = (m, n, kind) => (kind === 'num' || !m.n ? String(n + 1) : kind === 'both' ? `${n + 1} ${m.n}` : m.n);
 
@@ -71,6 +71,7 @@ export function initLay(hooks) {
   };
   const dir = pick('dir', [['row', '横に並べる'], ['col', '縦に並べる']]), kind = pick('kind', [['name', '名前'], ['num', '番号'], ['both', '番号と名前']]);
   kind.classList.add('three');
+  const frame = btn('', () => { set.box = !set.box; draw(); }, 'lay-box');
   const range = make('input'), num = make('b'), line = make('label', 'lay-gap'), bad = make('p', '', '用紙に入りきりません。間隔をせまくするか、文字の大きさを小さくしてから置いてください。');
   Object.assign(range, { type: 'range', min: 0, max: 100, step: 1 }); range.setAttribute('aria-label', '間隔');
   range.oninput = () => { set[set.dir] = +range.value; draw(); };
@@ -81,26 +82,32 @@ export function initLay(hooks) {
   }, 'primary');
   const foot = make('div', 'lay-foot');
   foot.append(btn('やめる', () => close()), ok);
-  box.append(head, dir, kind, line, bad, foot);
+  box.append(head, dir, kind, frame, line, bad, foot);
   document.body.append(box);
 
   function draw() {
-    const { marks, s, c, W, H, view } = now, gap = set[set.dir];
-    const list = marks.map((m, n) => ({ t: 'x', x: 0, y: 0, v: fold(label(m, n, set.kind), s, W - EDGE * 2), c, s }));
-    const { at, fit } = place(list.map(it => ({ w: wide(it.v, s), h: it.v.split('\n').length * s * 1.3 })), { ...now, dir: set.dir, gap });
-    list.forEach((it, n) => { it.x = +at[n][0].toFixed(2); it.y = +at[n][1].toFixed(2); });
-    drawSvg(view, list);
+    const { marks, s, c, bc, W, view } = now, gap = set[set.dir], px = set.box ? s * 0.35 : 0, py = set.box ? s * 0.08 : 0; // px・py: 字と四角の間
+    const list = marks.map((m, n) => ({ t: 'x', x: 0, y: 0, v: fold(label(m, n, set.kind), s, W - EDGE * 2 - px * 2), c, s }));
+    const bs = list.map(it => ({ w: wide(it.v, s) + px * 2, h: it.v.split('\n').length * s * 1.3 + py * 2 }));
+    const { at, fit } = place(bs, { ...now, x: now.x - px, y: now.y - py, dir: set.dir, gap });
+    const r = v => +v.toFixed(2);
+    list.forEach((it, n) => { it.x = r(at[n][0] + px); it.y = r(at[n][1] + py); });
+    // 四角は字の下に敷き、字と組（g）にして一緒に動くようにする
+    const out = set.box ? list.flatMap((it, n) => [{ t: 'b', x: r(at[n][0]), y: r(at[n][1]), w: r(bs[n].w), h: r(bs[n].h), c: bc, g: n }, { ...it, g: n }]) : list;
+    drawSvg(view, out);
     dir.show(); kind.show();
+    frame.textContent = `${set.box ? '✓' : '□'} 一つずつ四角で囲う`;
+    frame.classList.toggle('on', set.box); frame.setAttribute('aria-pressed', set.box);
     range.value = gap; num.textContent = gap;
     bad.hidden = fit; ok.disabled = !fit;
-    return list;
+    return out;
   }
   const opener = make('button'), win = floatWin({ box, head, btn: opener, close: x, top: hooks.top, left: () => 0, onOpen() { /* 位置は open で決める */ } });
   function close() { win.close(); now?.view.remove(); now = null; }
   x.onclick = close;
   return {
     close,
-    // o: { page, W, H, x, y, s, c, marks, cx, cy }（cx・cy: 離した画面の位置）
+    // o: { page, W, H, x, y, s, c, bc, marks, cx, cy }（bc: 四角の色、cx・cy: 離した画面の位置）
     open(o) {
       close();
       set = { ...hooks.get() };

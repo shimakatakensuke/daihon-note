@@ -3656,7 +3656,9 @@ const lay = initLay({
   add(page, list) {
     if (!page.isConnected) { toast('台本が変わったので、置けませんでした', 1800); return; }
     closeTextEdit();
-    addItems(+page.dataset.i, list.map(it => ({ ...it, id: db.uid() })));
+    const gs = new Map(); // 字と四角の組
+    for (const it of list) if (it.g != null && !gs.has(it.g)) gs.set(it.g, db.uid());
+    addItems(+page.dataset.i, list.map(it => ({ ...it, id: db.uid(), ...(it.g != null ? { g: gs.get(it.g) } : {}) })));
   },
 });
 // dx: 指から、文字の左の端まで（画面のpx）
@@ -3664,7 +3666,7 @@ function dropMarks(marks, cx, cy, dx) {
   const at = dropAt(cx, cy);
   if (!at) return;
   const s = width('text'), z = st.sizes[at.i];
-  lay.open({ page: st.pageEls[at.i], W: z.w, H: z.h, x: at.x - dx / pageScale(at.i), y: at.y - s * 0.65, s, c: st.hues.pen, marks, cx, cy });
+  lay.open({ page: st.pageEls[at.i], W: z.w, H: z.h, x: at.x - dx / pageScale(at.i), y: at.y - s * 0.65, s, c: st.hues.pen, bc: markCol(), marks, cx, cy });
 }
 
 // ---------------- カレンダー ----------------
